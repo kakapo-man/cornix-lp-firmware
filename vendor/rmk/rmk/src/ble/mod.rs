@@ -164,13 +164,26 @@ where
                     Either::First(Ok(conn)) => {
                         // Do NOT emit BleState::Connected here. gatt_events_task emits
                         // Connected when it sees GattConnectionEvent::Encrypted.
-                        #[cfg(feature = "storage")]
                         let active_bond_info = profile_manager.active_bond_info();
+                        if let Some(bond) = &active_bond_info
+                            && !bond.info.identity.match_identity(&conn.raw().peer_identity())
+                        {
+                            warn!("Connected peer does not match the active Bluetooth profile");
+                            disconnect_host(&conn).await;
+                            continue;
+                        }
+                        if let Err(error) = conn.raw().set_bondable(active_bond_info.is_none()) {
+                            warn!("Could not configure bonding for this connection: {:?}", error);
+                            disconnect_host(&conn).await;
+                            continue;
+                        }
+                        let profile = crate::state::current_profile();
                         if let Either::Second(_) = select(
                             run_ble_keyboard(
                                 server,
                                 &conn,
                                 stack,
+                                profile,
                                 #[cfg(feature = "storage")]
                                 active_bond_info,
                                 &self.config,
@@ -179,15 +192,7 @@ where
                         )
                         .await
                         {
-                            // When the profile changes, manually disconnect from the current host
-                            if conn.raw().is_connected() {
-                                conn.raw().disconnect();
-                                loop {
-                                    if let GattConnectionEvent::Disconnected { .. } = conn.next().await {
-                                        break;
-                                    }
-                                }
-                            }
+                            disconnect_host(&conn).await;
                         }
                     }
                     Either::First(Err(BleHostError::BleHost(Error::Timeout))) => {
@@ -252,11 +257,22 @@ pub(crate) async fn ble_task<C: Controller + ControllerCmdAsync<LeSetPhy>, P: Pa
     }
 }
 
+async fn disconnect_host(conn: &GattConnection<'_, '_, DefaultPacketPool>) {
+    if conn.raw().is_connected() {
+        conn.raw().disconnect();
+        while !matches!(conn.next().await, GattConnectionEvent::Disconnected { .. }) {}
+    }
+}
+
 /// Stream Events until the connection closes.
 ///
 /// This function will handle the GATT events and process them.
 /// This is how we interact with read and write requests.
-async fn gatt_events_task(server: &Server<'_>, conn: &GattConnection<'_, '_, DefaultPacketPool>) -> Result<(), Error> {
+async fn gatt_events_task(
+    server: &Server<'_>,
+    conn: &GattConnection<'_, '_, DefaultPacketPool>,
+    profile: u8,
+) -> Result<(), Error> {
     let level = server.battery_service.level;
     let output_keyboard = server.hid_service.output_keyboard;
     let hid_control_point = server.hid_service.hid_control_point;
@@ -294,8 +310,9 @@ async fn gatt_events_task(server: &Server<'_>, conn: &GattConnection<'_, '_, Def
                 #[cfg(feature = "passkey_entry")]
                 passkey_state.clear();
                 info!("[gatt] pairing complete: {:?}", security_level);
-                let profile = crate::state::current_profile();
                 if let Some(bond_info) = bond {
+                    // A successful first pairing closes bonding for this connection.
+                    let _ = conn.raw().set_bondable(false);
                     let cccd_table = server
                         .get_client_att_table(conn.raw())
                         .and_then(|t| heapless::Vec::from_slice(t.raw()).ok())
@@ -499,8 +516,12 @@ async fn gatt_events_task(server: &Server<'_>, conn: &GattConnection<'_, '_, Def
                     supervision_timeout.as_millis()
                 );
             }
-            GattConnectionEvent::PassKeyDisplay(pass_key) => info!("[gatt] PassKeyDisplay: {:?}", pass_key),
-            GattConnectionEvent::PassKeyConfirm(pass_key) => info!("[gatt] PassKeyConfirm: {:?}", pass_key),
+            GattConnectionEvent::PassKeyDisplay(pass_key) => {
+                info!("[gatt] PassKeyDisplay: {:?}", pass_key)
+            }
+            GattConnectionEvent::PassKeyConfirm(pass_key) => {
+                info!("[gatt] PassKeyConfirm: {:?}", pass_key)
+            }
             GattConnectionEvent::PassKeyInput => {
                 #[cfg(feature = "passkey_entry")]
                 if crate::PASSKEY_ENTRY_ENABLED {
@@ -569,9 +590,6 @@ async fn advertise<'a, 'b, C: Controller>(
         if let Ok(conn_res) = with_timeout(Duration::from_secs(timeout_secs), advertiser.accept()).await {
             let conn = conn_res?.with_attribute_server(server)?;
             info!("[adv] connection established");
-            if let Err(e) = conn.raw().set_bondable(true) {
-                error!("Set bondable error: {:?}", e);
-            };
             return Ok(conn);
         }
     }
@@ -642,6 +660,7 @@ async fn run_ble_keyboard<
     server: &'b Server<'_>,
     conn: &GattConnection<'a, 'b, DefaultPacketPool>,
     stack: &Stack<'_, C, DefaultPacketPool>,
+    profile: u8,
     #[cfg(feature = "storage")] active_bond_info: Option<crate::ble::profile::ProfileInfo>,
     config: &BleBatteryConfig<'a>,
 ) {
@@ -667,7 +686,7 @@ async fn run_ble_keyboard<
 
     let communication_task = async {
         if let Either3::First(e) = select3(
-            gatt_events_task(server, conn),
+            gatt_events_task(server, conn, profile),
             set_conn_params(stack, conn),
             ble_battery_server.run(),
         )

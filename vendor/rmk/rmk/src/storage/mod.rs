@@ -22,10 +22,14 @@ use {
 #[cfg(feature = "_ble")]
 use crate::ble::profile::ProfileInfo;
 use crate::channel::FLASH_CHANNEL;
-use crate::config::StorageConfig;
+use crate::config::{self, StorageConfig};
 #[cfg(all(feature = "_ble", feature = "split"))]
 use crate::split::ble::PeerAddress;
-use crate::{BUILD_HASH, config};
+
+// Change the schema version only for incompatible changes to the stored data.
+// The published preview 1 used the same format with a timestamp-based marker.
+const STORAGE_SCHEMA_VERSION: u32 = 0x434c_0001;
+const PREVIEW_1_STORAGE_MARKER: u32 = 0x391b_eed2;
 
 /// Signal to synchronize the flash operation status, usually used outside of the flash task.
 /// True if the flash operation is finished correctly, false if the flash operation is finished with error.
@@ -286,7 +290,7 @@ impl<'a> PostcardValue<'a> for StorageData {}
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub(crate) struct LocalStorageConfig {
     enable: bool,
-    build_hash: u32,
+    schema_version: u32,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, MaxSize)]
@@ -457,7 +461,7 @@ impl<F: AsyncNorFlash, const ROW: usize, const COL: usize, const NUM_LAYER: usiz
         };
 
         // Check whether keymap and configs have been storaged in flash
-        if !storage.check_enable().await || storage_config.clear_storage {
+        if storage_config.clear_storage || !storage.check_enable().await {
             // Clear storage first
             debug!("Clearing storage!");
             let _ = storage.flash.erase_all().await;
@@ -480,7 +484,7 @@ impl<F: AsyncNorFlash, const ROW: usize, const COL: usize, const NUM_LAYER: usiz
                         StorageKey::StorageConfig,
                         &StorageData::from(LocalStorageConfig {
                             enable: false,
-                            build_hash: BUILD_HASH,
+                            schema_version: STORAGE_SCHEMA_VERSION,
                         }),
                     )
                     .await
@@ -532,7 +536,7 @@ impl<F: AsyncNorFlash, const ROW: usize, const COL: usize, const NUM_LAYER: usiz
             StorageKey::StorageConfig,
             &StorageData::from(LocalStorageConfig {
                 enable: true,
-                build_hash: BUILD_HASH,
+                schema_version: STORAGE_SCHEMA_VERSION,
             }),
         )
         .await
@@ -634,11 +638,20 @@ impl<F: AsyncNorFlash, const ROW: usize, const COL: usize, const NUM_LAYER: usiz
     }
 
     async fn check_enable(&mut self) -> bool {
-        if let Some(StorageData::StorageConfig(config)) = self.fetch_data(StorageKey::StorageConfig).await
+        if let Some(StorageData::StorageConfig(mut config)) = self.fetch_data(StorageKey::StorageConfig).await
             && config.enable
-            && config.build_hash == BUILD_HASH
         {
-            return true;
+            if config.schema_version == STORAGE_SCHEMA_VERSION {
+                return true;
+            }
+            if config.schema_version == PREVIEW_1_STORAGE_MARKER {
+                config.schema_version = STORAGE_SCHEMA_VERSION;
+                if let Err(error) = self.store_data(StorageKey::StorageConfig, &config.into()).await {
+                    print_storage_error::<F>(error);
+                }
+                // Keep the settings even if writing the new marker failed.
+                return true;
+            }
         }
         false
     }
@@ -1008,8 +1021,33 @@ mod tests {
     }
 
     #[test]
-    fn build_hash_mismatch_reinitializes_storage() {
-        block_on(async {
+    fn unknown_schema_version_reinitializes_storage() {
+        assert_storage_startup(STORAGE_SCHEMA_VERSION + 1, false, 0);
+    }
+
+    #[test]
+    fn published_preview_migrates_without_erasing_settings() {
+        assert_storage_startup(PREVIEW_1_STORAGE_MARKER, false, 42);
+    }
+
+    #[test]
+    fn compatible_schema_preserves_settings() {
+        assert_storage_startup(STORAGE_SCHEMA_VERSION, false, 42);
+    }
+
+    #[test]
+    fn explicit_reset_erases_compatible_settings() {
+        assert_storage_startup(STORAGE_SCHEMA_VERSION, true, 0);
+    }
+
+    fn assert_storage_startup(schema_version: u32, clear_storage: bool, expected_layout_option: u32) {
+        block_on(async move {
+            #[cfg(feature = "host")]
+            use rmk_types::{
+                action::Action,
+                keycode::{HidKeyCode, KeyCode},
+            };
+
             type Flash = TestFlash<16_384, 4_096, 1>;
 
             let storage_range = (16_384 - 2 * 4_096) as u32..16_384u32;
@@ -1022,7 +1060,7 @@ mod tests {
                 &StorageKey::StorageConfig,
                 &StorageData::StorageConfig(LocalStorageConfig {
                     enable: true,
-                    build_hash: BUILD_HASH.wrapping_sub(1),
+                    schema_version,
                 }),
             )
             .await
@@ -1031,9 +1069,23 @@ mod tests {
                 &mut buffer,
                 &StorageKey::LayoutConfig,
                 &StorageData::LayoutConfig(LayoutConfig {
-                    default_layer: 7,
+                    default_layer: 0,
                     layout_option: 42,
                 }),
+            )
+            .await
+            .unwrap();
+            #[cfg(feature = "host")]
+            let saved_action = KeyAction::Single(Action::Key(KeyCode::Hid(HidKeyCode::A)));
+            #[cfg(feature = "host")]
+            map.store_item(&mut buffer, &StorageKey::keymap(0, 0, 0), &StorageData::KeyAction(saved_action))
+                .await
+                .unwrap();
+            #[cfg(feature = "_ble")]
+            map.store_item(
+                &mut buffer,
+                &StorageKey::BondInfo(0),
+                &StorageData::BondInfo(ProfileInfo::default()),
             )
             .await
             .unwrap();
@@ -1050,7 +1102,10 @@ mod tests {
                 &keymap,
                 #[cfg(feature = "host")]
                 &encoder_map,
-                &RuntimeStorageConfig::default(),
+                &RuntimeStorageConfig {
+                    clear_storage,
+                    ..Default::default()
+                },
                 &RuntimeBehaviorConfig::default(),
             )
             .await;
@@ -1060,16 +1115,28 @@ mod tests {
 
             assert!(matches!(
                 stored_layout,
-                StorageData::LayoutConfig(LayoutConfig {
-                    default_layer: 0,
-                    layout_option: 0,
-                })
+                StorageData::LayoutConfig(LayoutConfig { layout_option, .. })
+                    if layout_option == expected_layout_option
             ));
+            #[cfg(feature = "host")]
+            {
+                let key = storage.fetch_data(StorageKey::keymap(0, 0, 0)).await;
+                let expected_action = if expected_layout_option == 0 { KeyAction::No } else { saved_action };
+                assert!(matches!(key, Some(StorageData::KeyAction(action)) if action == expected_action));
+            }
+            #[cfg(feature = "_ble")]
+            assert_eq!(
+                matches!(
+                    storage.fetch_data(StorageKey::BondInfo(0)).await,
+                    Some(StorageData::BondInfo(_))
+                ),
+                expected_layout_option != 0
+            );
             assert!(matches!(
                 stored_config,
                 StorageData::StorageConfig(LocalStorageConfig {
                     enable: true,
-                    build_hash: BUILD_HASH,
+                    schema_version: STORAGE_SCHEMA_VERSION,
                 })
             ));
         });

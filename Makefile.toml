@@ -113,16 +113,15 @@ echo generated keyboard.reset.toml (clear_storage = true)
 private = true
 dependencies = ["gen-reset-toml", "flip-link"]
 command = "cargo"
-args = ["build", "--release", "--bin", "central", "--bin", "peripheral"]
-env = { KEYBOARD_TOML_PATH = "${CARGO_MAKE_WORKING_DIRECTORY}/keyboard.reset.toml", CARGO_TARGET_DIR = "target/reset" }
+args = ["--config", ".cargo/reset-config.toml", "build", "--release", "--bin", "central", "--bin", "peripheral"]
+env = { CARGO_TARGET_DIR = "target/reset" }
 
 [tasks.hex-left-reset]
 private = true
 dependencies = ["install-llvm-tools", "build-reset"]
-install_crate = { crate_name = "cargo-binutils", binary = "cargo", test_arg = ["objcopy", "--help"] }
-command = "cargo"
-args = ["objcopy", "--release", "--bin", "central", "--", "-O", "ihex", "target/reset/cornix-left-reset.hex"]
-env = { KEYBOARD_TOML_PATH = "${CARGO_MAKE_WORKING_DIRECTORY}/keyboard.reset.toml", CARGO_TARGET_DIR = "target/reset" }
+install_crate = { crate_name = "cargo-binutils", binary = "rust-objcopy", test_arg = ["--help"] }
+command = "rust-objcopy"
+args = ["-O", "ihex", "target/reset/thumbv7em-none-eabihf/release/central", "target/reset/cornix-left-reset.hex"]
 
 [tasks.uf2-left-reset]
 private = true
@@ -134,10 +133,9 @@ args = ["hex-to-uf2", "--input-path", "target/reset/cornix-left-reset.hex", "--o
 [tasks.hex-right-reset]
 private = true
 dependencies = ["install-llvm-tools", "build-reset"]
-install_crate = { crate_name = "cargo-binutils", binary = "cargo", test_arg = ["objcopy", "--help"] }
-command = "cargo"
-args = ["objcopy", "--release", "--bin", "peripheral", "--", "-O", "ihex", "target/reset/cornix-right-reset.hex"]
-env = { KEYBOARD_TOML_PATH = "${CARGO_MAKE_WORKING_DIRECTORY}/keyboard.reset.toml", CARGO_TARGET_DIR = "target/reset" }
+install_crate = { crate_name = "cargo-binutils", binary = "rust-objcopy", test_arg = ["--help"] }
+command = "rust-objcopy"
+args = ["-O", "ihex", "target/reset/thumbv7em-none-eabihf/release/peripheral", "target/reset/cornix-right-reset.hex"]
 
 [tasks.uf2-right-reset]
 private = true

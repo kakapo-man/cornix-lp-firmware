@@ -172,11 +172,14 @@ where
             .iter()
             .position(|info| info.slot_num == profile_info.slot_num)
         {
-            if self.bonded_devices[index].info == profile_info.info {
-                info!("Skip saving same bonding info");
+            if !self.bonded_devices[index].removed {
+                if self.bonded_devices[index].info != profile_info.info {
+                    warn!("Discarding a new bond for an occupied Bluetooth profile");
+                    self.update_stack_bonds();
+                }
                 return;
             }
-            // If the bonding information with the same slot number exists, update it
+            // An explicit clear leaves a reusable slot.
             self.bonded_devices[index] = profile_info.clone();
         } else {
             // If there is no bonding information with the same slot number, add it
@@ -283,6 +286,7 @@ where
             .await
             {
                 Either3::First(action) => {
+                    let clearing_bond = matches!(action, BleProfileAction::ClearBond);
                     #[cfg(feature = "storage")]
                     FLASH_OPERATION_FINISHED.reset();
                     match action {
@@ -314,6 +318,12 @@ where
                     }
                     #[cfg(feature = "storage")]
                     FLASH_OPERATION_FINISHED.wait().await;
+                    if clearing_bond {
+                        // Discard events from the connection that is about to close.
+                        UPDATED_PROFILE.reset();
+                        UPDATED_CCCD_TABLE.reset();
+                        self.update_stack_bonds();
+                    }
                     info!("Update profile done");
                     break;
                 }

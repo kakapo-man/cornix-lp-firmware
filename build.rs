@@ -12,9 +12,11 @@ use const_gen::*;
 use xz2::read::XzEncoder;
 
 fn main() {
-    println!("cargo:rerun-if-changed=keyboard.toml");
+    let keyboard_toml_path = PathBuf::from(env::var_os("KEYBOARD_TOML_PATH").expect("KEYBOARD_TOML_PATH is required"));
+    println!("cargo:rerun-if-env-changed=KEYBOARD_TOML_PATH");
+    println!("cargo:rerun-if-changed={}", keyboard_toml_path.display());
     println!("cargo:rerun-if-changed=vial.json");
-    generate_vial_config();
+    generate_vial_config(&keyboard_toml_path);
 
     // Make `memory.x` available to the linker.
     let out = &PathBuf::from(env::var_os("OUT_DIR").unwrap());
@@ -31,7 +33,7 @@ fn main() {
     println!("cargo:rustc-link-arg=-Tdefmt.x");
 }
 
-fn generate_vial_config() {
+fn generate_vial_config(keyboard_toml_path: &Path) {
     let out_file = Path::new(&env::var_os("OUT_DIR").unwrap()).join("config_generated.rs");
 
     let p = Path::new("vial.json");
@@ -64,13 +66,12 @@ fn generate_vial_config() {
     // effect). config_generated.rs is `include!`d by the macro, so embedding a
     // hash of keyboard.toml here makes any toml edit change this file and
     // invalidate the crate, recompiling + re-expanding with the new config.
-    let toml_bytes = fs::read("keyboard.toml").unwrap_or_default();
+    let toml_bytes = fs::read(keyboard_toml_path).expect("Cannot read the active keyboard configuration");
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     std::hash::Hasher::write(&mut hasher, &toml_bytes);
     let toml_fp = std::hash::Hasher::finish(&hasher);
-    let const_declarations = format!(
-        "{const_declarations}\n#[allow(dead_code)] const _KEYBOARD_TOML_FINGERPRINT: u64 = {toml_fp};\n"
-    );
+    let const_declarations =
+        format!("{const_declarations}\n#[allow(dead_code)] const _KEYBOARD_TOML_FINGERPRINT: u64 = {toml_fp};\n");
 
     fs::write(out_file, const_declarations).unwrap();
 }

@@ -12,7 +12,9 @@ target = "thumbv7em-none-eabihf"     # Cortex-M4F (nRF52840, with FPU)
 # encode + RTT writes pile up under fast typing and stall the pipeline. Keep
 # only error/panic (compiled-in logs below this level vanish at compile time).
 DEFMT_LOG = "error"
-KEYBOARD_TOML_PATH = { value = "keyboard.toml", relative = true }
+# Normal builds always use the regular configuration. Reset builds opt in
+# through the separate Cargo configuration in reset-config.toml.
+KEYBOARD_TOML_PATH = { value = "keyboard.toml", relative = true, force = true }
 # rustc needs a larger stack to compile the keycode tables (otherwise it can
 # overflow on Windows). Harmless elsewhere.
 RUST_MIN_STACK = "33554432"

@@ -155,9 +155,9 @@ encoders = [["AudioVolUp", "AudioVolDown"], ["MouseWheelDown", "MouseWheelUp"]]
 [[layer]]
 name = "Layer 3"
 keys = """
-No No No No No No              No No No No No No
+No User7 No No No No              No No No No No No
 User0 No No No No No              No No No No No No
-User1 No No No No No AudioMute  MouseBtn3 No No No No No No
+User1 No No No No User5 AudioMute  MouseBtn3 No No No No No No
 User2 No No No No No              No No No No No No
 """
 encoders = [["AudioVolUp", "AudioVolDown"], ["MouseWheelDown", "MouseWheelUp"]]
