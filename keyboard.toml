@@ -84,6 +84,10 @@ combo_max_num = 32
 morse_max_num = 32
 debounce_time = 5
 split_peripherals_num = 1
+# Split-link sleep: after this many seconds without key input, or when the
+# host reports suspend, the left<->right link drops to a 200 ms interval to
+# save radio power. Any key press restores the normal 7.5 ms link.
+split_central_sleep_timeout_seconds = 600
 
 # Hold-tap defaults for the layer-tap / mod-tap keys.
 [behavior.morse]

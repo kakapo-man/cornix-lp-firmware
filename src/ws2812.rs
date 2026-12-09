@@ -16,8 +16,10 @@
 //!
 //! The indicator is an RMK [`PollingProcessor`]: the `#[processor]` macro wires
 //! it up to the device-state event channels, caches the latest values in the
-//! `on_*_event` handlers, and calls [`Ws2812Indicator::poll`] every
-//! `poll_interval` ms to repaint both pixels. All animation is derived from a
+//! `on_*_event` handlers, and calls [`Ws2812Indicator::poll`] to repaint both
+//! pixels: every `FRAME_MS` while something can still light up, and only every
+//! `IDLE_POLL_MS` once the strip is dark for good (to notice USB being plugged
+//! in), so an idle keyboard is not woken ~30 times a second. All animation is derived from a
 //! frame counter, so no extra timers are needed. State-change events reset the
 //! counter, which is how the one-shot "show for N frames then go dark" pulses
 //! (host-connect, peer-up, fully-charged) are timed. [`render`] skips the DMA
@@ -26,12 +28,14 @@
 
 use embassy_nrf::gpio::Output;
 use embassy_nrf::pwm::{SequenceConfig, SequencePwm, SingleSequenceMode, SingleSequencer};
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer, with_deadline};
 use rmk::event::{
     BatteryStatusEvent, CentralConnectedEvent, ChargingStateEvent, ConnectionStatusChangeEvent,
     LedIndicatorEvent, PeripheralConnectedEvent,
 };
 use rmk::macros::processor;
+use rmk::event::EventSubscriber;
+use rmk::processor::{PollingProcessor, Processor};
 use rmk::types::battery::BatteryStatus;
 use rmk::types::ble::BleState;
 
@@ -42,6 +46,13 @@ pub enum Role {
     Central,
     Peripheral,
 }
+
+/// Animation frame length while the strip may be lit.
+const FRAME_MS: u64 = 33;
+/// Repaint period once nothing can light up any more. Only VBUS (USB plugged
+/// in) is polled then; every other state change arrives as an event and wakes
+/// the loop immediately.
+const IDLE_POLL_MS: u64 = 1000;
 
 /// Frames per breathing period (~2 s).
 const BREATH_FRAMES: u32 = 60;
@@ -130,8 +141,7 @@ const BLUE: Grb = Grb { g: 0, r: 0, b: LEVEL };
         CentralConnectedEvent,
         ConnectionStatusChangeEvent,
         LedIndicatorEvent,
-    ],
-    poll_interval = 33
+    ]
 )]
 pub struct Ws2812Indicator {
     pwm: SequencePwm<'static>,
@@ -393,7 +403,21 @@ impl Ws2812Indicator {
         }
     }
 
-    /// Timer-driven repaint (called every `poll_interval` ms by the macro).
+    /// True once the strip is dark and stays dark until the next event: not
+    /// charging, no low-battery warning, and every one-shot pulse / capped blink
+    /// (the longest is `BLINK_MAX_CYCLES × BLINK_PERIOD` frames) has run out.
+    fn is_idle(&self) -> bool {
+        !self.charging
+            && !self.battery.is_some_and(|b| b <= BATTERY_LOW)
+            && self.frame >= BLINK_MAX_CYCLES * BLINK_PERIOD
+            && self.last == Some((OFF, OFF))
+    }
+
+    fn next_interval(&self) -> Duration {
+        Duration::from_millis(if self.is_idle() { IDLE_POLL_MS } else { FRAME_MS })
+    }
+
+    /// Timer-driven repaint (called from the polling loop below).
     async fn poll(&mut self) {
         // "Charging" = USB power present (VBUS), read straight from the POWER
         // peripheral's USBREGSTATUS register. This is what the indicator really
@@ -409,5 +433,36 @@ impl Ws2812Indicator {
         let outer = self.outer_color();
         self.render(inner, outer).await;
         self.frame = self.frame.wrapping_add(1);
+    }
+}
+
+/// `#[register_processor(poll)]` runs `polling_loop`. It is overridden here so
+/// the repaint period follows [`Ws2812Indicator::next_interval`] instead of a
+/// fixed ticker: fast while animating, slow once dark.
+impl PollingProcessor for Ws2812Indicator {
+    fn interval(&self) -> Duration {
+        self.next_interval()
+    }
+
+    async fn update(&mut self) {
+        self.poll().await;
+    }
+
+    async fn polling_loop(&mut self) -> ! {
+        let mut sub = Self::subscriber();
+        let mut next = Instant::now() + self.interval();
+        loop {
+            match with_deadline(next, sub.next_event()).await {
+                Err(_) => {
+                    self.update().await;
+                    next = Instant::now() + self.interval();
+                }
+                Ok(event) => {
+                    self.process(event).await;
+                    // An event may restart an animation: repaint within one frame.
+                    next = next.min(Instant::now() + self.interval());
+                }
+            }
+        }
     }
 }

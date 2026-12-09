@@ -26,10 +26,12 @@ use crate::config::{self, StorageConfig};
 #[cfg(all(feature = "_ble", feature = "split"))]
 use crate::split::ble::PeerAddress;
 
-// Change the schema version only for incompatible changes to the stored data.
-// The published preview 1 used the same format with a timestamp-based marker.
-const STORAGE_SCHEMA_VERSION: u32 = 0x434c_0001;
-const PREVIEW_1_STORAGE_MARKER: u32 = 0x391b_eed2;
+// Storage written by any other firmware image is erased on boot, so a newly
+// flashed firmware always starts from its own keyboard.toml defaults (keymap,
+// behaviour settings) with no Bluetooth bonds. The fingerprint is a content
+// hash of the firmware sources (see build.rs): re-flashing the same UF2 keeps
+// the stored settings.
+const STORAGE_SCHEMA_VERSION: u32 = crate::FIRMWARE_FINGERPRINT;
 
 /// Signal to synchronize the flash operation status, usually used outside of the flash task.
 /// True if the flash operation is finished correctly, false if the flash operation is finished with error.
@@ -638,22 +640,11 @@ impl<F: AsyncNorFlash, const ROW: usize, const COL: usize, const NUM_LAYER: usiz
     }
 
     async fn check_enable(&mut self) -> bool {
-        if let Some(StorageData::StorageConfig(mut config)) = self.fetch_data(StorageKey::StorageConfig).await
-            && config.enable
-        {
-            if config.schema_version == STORAGE_SCHEMA_VERSION {
-                return true;
-            }
-            if config.schema_version == PREVIEW_1_STORAGE_MARKER {
-                config.schema_version = STORAGE_SCHEMA_VERSION;
-                if let Err(error) = self.store_data(StorageKey::StorageConfig, &config.into()).await {
-                    print_storage_error::<F>(error);
-                }
-                // Keep the settings even if writing the new marker failed.
-                return true;
-            }
-        }
-        false
+        matches!(
+            self.fetch_data(StorageKey::StorageConfig).await,
+            Some(StorageData::StorageConfig(config))
+                if config.enable && config.schema_version == STORAGE_SCHEMA_VERSION
+        )
     }
 
     /// Read all peripheral addresses from flash at startup, returning a `RefCell`
@@ -1021,17 +1012,12 @@ mod tests {
     }
 
     #[test]
-    fn unknown_schema_version_reinitializes_storage() {
-        assert_storage_startup(STORAGE_SCHEMA_VERSION + 1, false, 0);
+    fn other_firmware_reinitializes_storage() {
+        assert_storage_startup(STORAGE_SCHEMA_VERSION.wrapping_add(1), false, 0);
     }
 
     #[test]
-    fn published_preview_migrates_without_erasing_settings() {
-        assert_storage_startup(PREVIEW_1_STORAGE_MARKER, false, 42);
-    }
-
-    #[test]
-    fn compatible_schema_preserves_settings() {
+    fn same_firmware_preserves_settings() {
         assert_storage_startup(STORAGE_SCHEMA_VERSION, false, 42);
     }
 
