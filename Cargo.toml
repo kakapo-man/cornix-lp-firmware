@@ -6,12 +6,8 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-# Pinned to a specific rmk `main` revision (the merge of the charge-only USB
-# fix, HaoboGu/rmk#911 — a never-enumerated USB device no longer counts as a
-# routable transport, so BLE keeps working on chargers / power banks). The
-# 0.8.x releases still lack the tap-hold / morse fix series, so we stay on the
-# development line. Bump the rev deliberately, not automatically.
-rmk = { git = "https://github.com/HaoboGu/rmk", rev = "00a42c35cc8b60e1b331c4c1226a906d9e81b6d4", features = [
+# The vendored source is RMK 00a42c35 with the Cornix Bluetooth patch.
+rmk = { path = "vendor/rmk/rmk", features = [
     "nrf52840_ble",
     "split",
     "async_matrix",

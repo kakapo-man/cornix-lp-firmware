@@ -545,39 +545,37 @@ async fn advertise<'a, 'b, C: Controller>(
         &mut advertiser_data[..],
     )?;
 
-    let advertise_config = AdvertisementParameters {
-        primary_phy: PhyKind::Le2M,
-        secondary_phy: PhyKind::Le2M,
-        tx_power: TxPower::Plus8dBm,
-        interval_min: Duration::from_millis(200),
-        interval_max: Duration::from_millis(200),
-        ..Default::default()
-    };
-
     info!("[adv] advertising");
     set_ble_state(BleState::Advertising);
-    let advertiser = peripheral
-        .advertise(
-            &advertise_config,
-            Advertisement::ConnectableScannableUndirected {
-                adv_data: &advertiser_data[..],
-                scan_data: &[],
-            },
-        )
-        .await?;
+    // Give the host more opportunities to see the keyboard right after a
+    // disconnect or wake. Return to the original interval for longer waits.
+    for (interval_ms, timeout_secs) in [(50, 15), (200, 285)] {
+        let interval = Duration::from_millis(interval_ms);
+        let advertise_config = AdvertisementParameters {
+            interval_min: interval,
+            interval_max: interval,
+            ..Default::default()
+        };
+        let advertiser = peripheral
+            .advertise(
+                &advertise_config,
+                Advertisement::ConnectableScannableUndirected {
+                    adv_data: &advertiser_data[..],
+                    scan_data: &[],
+                },
+            )
+            .await?;
 
-    // Timeout for advertising is 300s
-    match with_timeout(Duration::from_secs(300), advertiser.accept()).await {
-        Ok(conn_res) => {
+        if let Ok(conn_res) = with_timeout(Duration::from_secs(timeout_secs), advertiser.accept()).await {
             let conn = conn_res?.with_attribute_server(server)?;
             info!("[adv] connection established");
             if let Err(e) = conn.raw().set_bondable(true) {
                 error!("Set bondable error: {:?}", e);
             };
-            Ok(conn)
+            return Ok(conn);
         }
-        Err(_) => Err(BleHostError::BleHost(Error::Timeout)),
     }
+    Err(BleHostError::BleHost(Error::Timeout))
 }
 
 pub(crate) async fn set_conn_params<

@@ -67,6 +67,7 @@ KEYCODES: dict[str, str] = {
     "KC_MUTE": "AudioMute", "KC_VOLU": "AudioVolUp", "KC_VOLD": "AudioVolDown",
     "KC_BTN1": "MouseBtn1", "KC_BTN2": "MouseBtn2", "KC_BTN3": "MouseBtn3",
     "KC_BTN4": "MouseBtn4", "KC_BTN5": "MouseBtn5",
+    "KC_WH_U": "MouseWheelUp", "KC_WH_D": "MouseWheelDown",
 }
 
 # QMK mod token (inside _T / wrapper) -> RMK modifier name.
