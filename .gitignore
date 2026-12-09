@@ -24,4 +24,6 @@ Thumbs.db
 
 # Flashable build outputs
 /dist/
-/vendor/
+/vendor/*
+!/vendor/rmk/
+/logs/

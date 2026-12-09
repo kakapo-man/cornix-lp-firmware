@@ -1,123 +1,48 @@
-# cornix-rmk-custom
+# Cornix LP Windows Bluetooth 試作版
 
-Cornix split キーボード（nRF52840, BLE）向けの非公式・独自 RMK ファームウェア。
+Cornix LP の新規ペアリングと、Windows のスリープ復帰後や切断後の再接続を評価するための非公式 RMK ファームウェアです。左右のビルドと UF2 の検査は済んでいます。実機に書き込んだ後の接続時間と切断頻度は未測定です。
 
-*🇬🇧 English version: [README.md](README.md)*
+## 変更点
 
-> 🔀 同じキーボード向けの ZMK 版もあります:
-> [numachang/cornix-zmk-custom](https://github.com/numachang/cornix-zmk-custom)。
+- PCがキーボードを見つけやすくするため、Bluetoothの広告間隔を、検索開始から最初の15秒は50 ms、その後は従来と同じ200 msにしました。広告を続ける時間は合計5分です。
+- nRF52840の低周波クロックの精度を500 ppmと宣言するRMK本家の修正を取り込みました。時計のばらつきを考慮して通信相手が受信を待てるようになります。[RMK #1080](https://github.com/rmk-rs/rmk/pull/1080)
+- マウスホイールの上下方向が逆になるRMKの不具合を修正しました。[RMK #1384](https://github.com/rmk-rs/rmk/pull/1384)
+- Vial対応のまま、公式配布の初期キーマップ10レイヤーを組み込みました。個別の `.vil` バックアップ、特に Combo、Tap Dance、Macro の読み戻しは実機で確認が必要です。[公式の初期キーマップ](https://jezailfunder.com/pages/cornix-lp-firmware)
 
-nRF52840（Bluetooth LE）ベースの 50 キー列スタッガード分割キーボード **Cornix** 向けの
-[RMK](https://rmk.rs) ファームウェアです。左右両半とも実機で動作確認済み — 低レイテンシな
-無線入力、信頼できるタップホールド親指キー、WS2812 ステータス LED に対応しています。
+## 設定・ビルド・検査
 
-## 機能
+| 確認したいもの | ファイル |
+| --- | --- |
+| キーマップ、左右の配線、Bluetooth 1M PHY、保存領域、Vialの解除キー | `keyboard.toml` |
+| Bluetoothの広告間隔とタイムアウト | `vendor/rmk/rmk/src/ble/mod.rs` |
+| 低周波クロックの設定 | `vendor/rmk/rmk-macro/src/codegen/chip/chip_init.rs` |
+| アプリと設定領域の境界 | `memory.x` と `tools/verify_uf2.py` |
 
-- ワイヤレス BLE 分割（左 = セントラル / 右 = ペリフェラル）、USB はセントラル側。
-- 4 レイヤー、ホールドタップ／レイヤータップの親指キー、各半分にロータリーエンコーダ。
-- 切替可能な 3 つの BLE ホストプロファイル（1 回押しで切替）。
-- 低レイテンシな分割リンク（1M PHY）。高速タイプ中でも遅延しません。
-- 信頼できるタップホールド: 速いロールはタップのまま、そっと押した単独タップも入力され、
-  ホールド（レイヤー／修飾）は別キーを押した瞬間に確定します。
-- WS2812 ステータス LED（左右各 2 個）: Bluetooth プロファイル・分割リンク・バッテリー・
-  充電状態を表示。PWM ＋ DMA 駆動なので無線を妨げません。
-- オンボード分圧によるバッテリー残量レポート。
-- [Vial](https://get.vial.today) によるリアルタイムのキーマップ変更に対応。
-
-## タップホールドの挙動
-
-親指のレイヤータップ／モッドタップは permissive-hold ＋ flow-tap プロファイルで動作し、
-上流のタップホールド／morse 修正を取り込んだ RMK のリビジョンに固定してビルドしています。
-実際の挙動:
-
-- `space → 文字`（スペースを先に離す）ロールはタップのまま＝文字が潰れません。
-- タップホールドキーをそっと単独で押しても、タップが出ます。
-- タップホールドキーを押したまま別キーを押すと、hold timeout を待たずに即ホールド
-  （レイヤー／修飾）が確定します。
-- BLE ホストプロファイルの切替は 1 回押しで済みます。
-
-調整は `keyboard.toml` の `[behavior.morse]`: `permissive_hold` ＋ `enable_flow_tap`
-（prior-idle 150ms）＋ hold/gap timeout 1500ms。
-
-## LED インジケータ
-
-各半分が WS2812 LED を 2 個駆動します。状態変化のときに点灯し、その後消灯するので、
-通常タイプ中は点きっぱなしになりません:
-
-- **内側** — バッテリー／充電（充電中は呼吸、満充電で緑）とピアリンクのロスト。
-- **外側** — 有効な Bluetooth プロファイルと接続状態（セントラル）、または分割ピアリンク
-  （ペリフェラル）。
-
-## レイアウト
-
-```
-Print  Q  W  E  R  T            Y  U  I  O  P  -
-Caps   A  S  D  F  G            H  J  K  L  Ent !
-Shift  Z  X  C  V  B            N  M  ,  .  Up ?
-   Ctrl Gui Alt L1/Tab L2/Spc Sh        Sh Bspc L2 Lft Dn Rgt
+```powershell
+git log --oneline
+git show cornix-win-ble-preview-1:keyboard.toml
+./tools/Build-Uf2.ps1
 ```
 
-レイヤー: **Base**、**Symbols**（L1）、**Number**（L2）、**Functions**（L3）。
-このレイアウトは電源投入時の初期値で、Vial による編集はフラッシュに保存され上書きされます。
+ビルドは共通の `Cargo.lock` を使い、`dist/` に左右のUF2を生成します。このPCでは、Git管理外の `local/Build-Environment.ps1` がワークスペース内のツールチェーンを読み込みます。別の環境でビルドする場合は Rust stable、`thumbv7em-none-eabihf`、`llvm-tools`、`flip-link`、libclang、Python 3 が必要です。今回のコンパイラーは Rust 1.100.1 です。再生成した初期キーマップは保存済みの設定とバイト単位で一致し、RMKのマウス関連ユニットテスト55件が通過しました。
 
-## ビルド
+UF2の検査ではnRF52840用の識別子、ブロックの連続性、起動ベクター、リンク済みバイナリーとの一致を確認します。左・右ともアプリ先頭は `0x1000` です。ビルドにはDFU機能を組み込んでいません。UF2の書き込み範囲は設定領域の先頭 `0xA0000` より手前に収まります。Vialのロック解除には、左ハーフの上段の両端（初期配列では Tab と T）の2キーを使います。
 
-前提: Rust ツールチェイン（`rust-toolchain.toml` 参照）と
-[`cargo-make`](https://github.com/sagiegurari/cargo-make):
+## Windowsで接続の変化を記録する
 
-```sh
-cargo install cargo-make
+```powershell
+powershell.exe -NoProfile -File ./tools/Watch-Cornix.ps1
 ```
 
-BLE コントローラのバインディングのコンパイルに `libclang` が必要です。パスが通っていなければ
-`LIBCLANG_PATH` を設定してください（Windows ではビルド時に `C:\Program Files\LLVM\bin` を自動設定します）。
+終了は `Ctrl+C` です。ログは `logs/` にCSVで保存されます。2秒ごとにWindowsから見た接続状態を確認し、状態が変わった時刻と Bluetooth ドライバーがアンロードされた時刻（BTHUSB 17）を記録します。記録項目は時刻・情報源・状態です。2秒未満の切断は記録から漏れる場合があります。`-DurationSeconds 60` を付けると1分で止まります。
 
-左右両方をビルドし、フラッシュ用 UF2 を1コマンドで生成します:
+このPCの調査では、7日間に見つかったBTHUSB 17の9件すべてがスリープ復帰の前後1秒以内に発生していました。公式版と試作版の両方で、初回ペアリングとスリープ復帰を同じ条件で3回ずつ試し、キーが入力できるまでの秒数とCSVを比べてください。
 
-```sh
-cargo make uf2
-```
+## 書き込みと復旧
 
-`central` と `peripheral` を release ビルドし、次を出力します:
+1. 公式版のうち現在お使いのバージョンの左右UF2を手元に置き、Vialの `File → Save current layout` でキーマップを保存します。再ペアリングや書き込みで使える別の入力手段も用意します。
+2. WindowsのBluetooth設定から既存のCornixを削除します。各ハーフをUSB接続し、リセットを素早く2回押してUF2ドライブを出します。
+3. 右には `cornix-right.uf2`、左には `cornix-left.uf2` を書き込みます。左右を起動し、WindowsでCornixをペアリングします。左右の入力、左右のノブ、Vialの順に確認します。
+4. 戻す場合は、公式版の左右UF2を同じ要領で書き込み、再ペアリングして保存したキーマップを復元します。[公式更新手順](https://jezailfunder.com/ja/pages/cornix-lp-manual)・[公式UF2の配布元](https://github.com/jezailfunder/cornix-lp/tree/main)
 
-```
-dist/cornix-left.uf2    # central  — 左半分（USB ホスト側）
-dist/cornix-right.uf2   # peripheral — 右半分
-```
-
-初回実行時に残りのツール（`flip-link`、`cargo-binutils` ＋ `llvm-tools` コンポーネント、
-`cargo-hex-to-uf2`）が自動インストールされます。コンパイルだけ行うなら `cargo make build`。
-release ELF は `target/thumbv7em-none-eabihf/release/{central,peripheral}` に生成され、
-`probe-rs` 経由で `cargo run --release --bin central` として直接書き込むこともできます。
-
-### デフォルトキーマップの再生成
-
-電源投入時のデフォルトキーマップは手書きではなく、Vial のエクスポートから生成します。
-Vial GUI でキーマップを編集したら `keymaps/cornix.vil` に上書きエクスポートし、次を実行します:
-
-```sh
-python tools/vil_to_keyboard_toml.py
-cargo make uf2
-```
-
-スクリプトがエクスポートから `keyboard.toml` の `[[layer]]` ブロックを書き換えます
-（`--dry-run` でプレビュー可）。なお `keyboard.toml` のデフォルトは storage が空のデバイスにしか
-ロードされないため、通常の書き込みでは Vial で保存済みのキーマップは上書きされません。新しい
-デフォルトを反映するには一度 storage をクリア（`cargo make uf2-reset`）してください。
-
-### ビルドに関する注意
-
-- **Windows:** BLE コントローラのクレートは Nordic のヘッダを symlink で同梱しており、Git は
-  Windows でこれを実体化しません。`sdc_soc.h` が無いというエラーが出たら、キャッシュされた
-  checkout 内でジャンクションとしてリンクを作り直してください:
-  `mklink /J <checkout>\nrf-sdc-sys\third_party <checkout>\nrf-mpsl-sys\third_party`。
-  Linux/macOS（および CI）では不要です。
-- キーコードテーブルのコンパイル中に `rustc` がスタックオーバーフローで落ちる場合は、スタックを
-  拡張してください: `set RUST_MIN_STACK=33554432`（PowerShell: `$env:RUST_MIN_STACK = "33554432"`）。
-
-> ボンド情報と保存済みキーマップはフラッシュ上部に置かれます。別のファームウェアに上書きして
-> 書き込むと、左右ペアおよびホストとの再ペアリングが必要になります。
-
-## ライセンス
-
-MIT または Apache-2.0 のいずれかを選択して利用できます。
+ベースは [numachang/cornix-rmk-custom](https://github.com/numachang/cornix-rmk-custom/tree/d5e7498bcd7f9c4861a26e587ad2d4e7842035be) と [RMK 00a42c35](https://github.com/rmk-rs/rmk/tree/00a42c35cc8b60e1b331c4c1226a906d9e81b6d4) です。UF2変換ツールは [Microsoft UF2 70fdee5](https://github.com/microsoft/uf2/tree/70fdee51cf15a487526e88ada2d52346596f80af/utils) のものです。
