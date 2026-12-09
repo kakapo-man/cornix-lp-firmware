@@ -4,7 +4,8 @@ use bt_hci::cmd::le::{LeReadLocalSupportedFeatures, LeSetPhy};
 use bt_hci::controller::{ControllerCmdAsync, ControllerCmdSync};
 use embassy_futures::join::join;
 use embassy_futures::select::{Either, Either3, select, select3};
-use embassy_time::{Duration, Timer, with_timeout};
+use embassy_sync::signal::Signal;
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use rmk_types::ble::BleState;
 use rmk_types::connection::ConnectionType;
 use rmk_types::led_indicator::LedIndicator;
@@ -41,6 +42,8 @@ pub(crate) mod profile;
 /// - `true`: Indicates central is sleeping
 /// - `false`: Indicates central is awake
 pub(crate) static SLEEPING_STATE: AtomicBool = AtomicBool::new(false);
+
+type VialActivity = Signal<crate::RawMutex, ()>;
 
 /// Max number of connections
 pub(crate) const CONNECTIONS_MAX: usize = crate::SPLIT_PERIPHERALS_NUM + 1;
@@ -272,6 +275,7 @@ async fn gatt_events_task(
     server: &Server<'_>,
     conn: &GattConnection<'_, '_, DefaultPacketPool>,
     profile: u8,
+    #[cfg(feature = "host")] vial_activity: &VialActivity,
 ) -> Result<(), Error> {
     let level = server.battery_service.level;
     let output_keyboard = server.hid_service.output_keyboard;
@@ -406,10 +410,11 @@ async fn gatt_events_task(
                             #[cfg(feature = "host")]
                             if event.handle() == output_host.handle {
                                 debug!("Got host packet: {:?}", data);
-                                if data_len == 32 {
-                                    crate::channel::enqueue_host_request(ConnectionType::Ble, data_buf).await;
-                                } else {
+                                if data_len != 32 {
                                     warn!("Wrong host packet data: {:?}", data);
+                                } else if conn.raw().security_level()?.encrypted() {
+                                    vial_activity.signal(());
+                                    crate::channel::enqueue_host_request(ConnectionType::Ble, data_buf).await;
                                 }
                             } else if event.handle() == input_host.cccd_handle.expect("No CCCD for input host") {
                                 cccd_updated = true;
@@ -604,46 +609,50 @@ pub(crate) async fn set_conn_params<
 >(
     stack: &Stack<'_, C, P>,
     conn: &GattConnection<'a, 'b, P>,
+    vial_activity: &VialActivity,
 ) {
-    // Wait for 5 seconds before setting connection parameters to avoid connection drop
-    embassy_time::Timer::after_secs(5).await;
+    let started = Instant::now();
+    let presets = [
+        (started + Duration::from_secs(5), Duration::from_millis(15)),
+        (started + Duration::from_secs(10), Duration::from_micros(7500)),
+    ];
+    let mut next_preset = 0;
+    let params = |interval, max_latency| RequestedConnParams {
+        min_connection_interval: interval,
+        max_connection_interval: interval,
+        max_latency,
+        min_event_length: Duration::from_secs(0),
+        max_event_length: Duration::from_secs(0),
+        supervision_timeout: Duration::from_secs(5),
+    };
 
-    // For macOS/iOS(aka Apple devices), both interval should be set to 15ms
-    // Reference: https://developer.apple.com/accessories/Accessory-Design-Guidelines.pdf
-    update_conn_params(
-        stack,
-        conn.raw(),
-        &RequestedConnParams {
-            min_connection_interval: Duration::from_millis(15),
-            max_connection_interval: Duration::from_millis(15),
-            max_latency: 30,
-            min_event_length: Duration::from_secs(0),
-            max_event_length: Duration::from_secs(0),
-            supervision_timeout: Duration::from_secs(5),
-        },
-    )
-    .await;
-
-    embassy_time::Timer::after_secs(5).await;
-
-    // Setting the conn param the second time ensures that we have best performance on all platforms
-    update_conn_params(
-        stack,
-        conn.raw(),
-        &RequestedConnParams {
-            min_connection_interval: Duration::from_micros(7500),
-            max_connection_interval: Duration::from_micros(7500),
-            max_latency: 30,
-            min_event_length: Duration::from_secs(0),
-            max_event_length: Duration::from_secs(0),
-            supervision_timeout: Duration::from_secs(5),
-        },
-    )
-    .await;
-
-    // Wait forever. This is because we want the conn params setting can be interrupted when the connection is lost.
-    // So this task shouldn't quit after setting the conn params.
-    core::future::pending::<()>().await;
+    loop {
+        let deadline = presets.get(next_preset).map(|(time, _)| *time);
+        let wait_for_preset = async {
+            match deadline {
+                Some(time) => Timer::at(time).await,
+                None => core::future::pending().await,
+            }
+        };
+        match select(vial_activity.wait(), wait_for_preset).await {
+            Either::First(()) => {
+                // Keep the initial setup delay, then listen every interval
+                // while Vial is reading its settings over BLE.
+                Timer::at(presets[0].0).await;
+                let now = Instant::now();
+                let active_preset = presets.partition_point(|(time, _)| *time <= now) - 1;
+                update_conn_params(stack, conn.raw(), &params(presets[active_preset].1, 0)).await;
+                while with_timeout(Duration::from_secs(2), vial_activity.wait()).await.is_ok() {}
+                let now = Instant::now();
+                next_preset = presets.partition_point(|(time, _)| *time <= now);
+                update_conn_params(stack, conn.raw(), &params(presets[next_preset - 1].1, 30)).await;
+            }
+            Either::Second(()) => {
+                update_conn_params(stack, conn.raw(), &params(presets[next_preset].1, 30)).await;
+                next_preset += 1;
+            }
+        }
+    }
 }
 
 /// Run BLE keyboard for one connection.
@@ -667,6 +676,7 @@ async fn run_ble_keyboard<
     let mut ble_hid_server = BleHidServer::new(server, conn);
     let mut ble_led_reader = BleLedReader;
     let mut ble_battery_server = config.enabled.then(|| BleBatteryServer::new(server, conn));
+    let vial_activity = VialActivity::new();
 
     // CCCD lookup uses cached bond info to avoid a cancellable flash read while
     // this future is racing other arms of an outer `select`.
@@ -686,8 +696,14 @@ async fn run_ble_keyboard<
 
     let communication_task = async {
         if let Either3::First(e) = select3(
-            gatt_events_task(server, conn, profile),
-            set_conn_params(stack, conn),
+            gatt_events_task(
+                server,
+                conn,
+                profile,
+                #[cfg(feature = "host")]
+                &vial_activity,
+            ),
+            set_conn_params(stack, conn, &vial_activity),
             ble_battery_server.run(),
         )
         .await
@@ -716,32 +732,18 @@ async fn run_ble_keyboard<
     select(communication_task, inner).await;
 }
 
-// Update the PHY to 2M
+// Both the host and split links use the PHYs enabled for this board.
 pub(crate) async fn update_ble_phy<P: PacketPool>(
     stack: &Stack<'_, impl Controller + ControllerCmdAsync<LeSetPhy>, P>,
     conn: &Connection<'_, P>,
 ) {
-    loop {
-        match conn.set_phy(stack, PhyKind::Le2M).await {
-            Err(BleHostError::BleHost(Error::Hci(error))) => {
-                if 0x2A == error.to_status().into_inner() {
-                    // Busy, retry
-                    info!("[update_ble_phy] HCI busy: {:?}", error);
-                    continue;
-                } else {
-                    error!("[update_ble_phy] HCI error: {:?}", error);
-                }
-            }
-            Err(e) => {
-                #[cfg(feature = "defmt")]
-                let e = defmt::Debug2Format(&e);
-                error!("[update_ble_phy] error: {:?}", e);
-            }
-            Ok(_) => {
-                info!("[update_ble_phy] PHY updated");
-            }
+    if crate::BLE_USE_2M_PHY {
+        // This is an optional upgrade. Continue with the negotiated PHY on failure.
+        if let Err(e) = conn.set_phy(stack, PhyKind::Le2M).await {
+            #[cfg(feature = "defmt")]
+            let e = defmt::Debug2Format(&e);
+            warn!("[update_ble_phy] optional PHY update failed: {:?}", e);
         }
-        break;
     }
 }
 

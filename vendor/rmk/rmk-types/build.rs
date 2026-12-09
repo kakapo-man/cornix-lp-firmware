@@ -84,6 +84,8 @@ fn generate_constants(bc: &BuildConstants) -> String {
         bc.max_patterns_per_key
     ));
 
+    lines.push(format!("pub const BLE_USE_2M_PHY: bool = {};", bc.ble_use_2m_phy));
+
     // Protocol Vec capacity constants.
     //
     // There are two kinds of constants here:

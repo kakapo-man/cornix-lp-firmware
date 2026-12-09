@@ -45,6 +45,7 @@ pub struct BuildConstants {
     pub flash_channel_size: usize,
     pub split_peripherals_num: usize,
     pub ble_profiles_num: usize,
+    pub ble_use_2m_phy: bool,
     pub split_central_sleep_timeout_seconds: u32,
     pub protocol_max_bulk_size: usize,
     pub protocol_macro_chunk_size: usize,
@@ -171,6 +172,7 @@ impl crate::KeyboardTomlConfig {
             flash_channel_size: rmk.flash_channel_size,
             split_peripherals_num,
             ble_profiles_num: rmk.ble_profiles_num,
+            ble_use_2m_phy: self.ble.as_ref().and_then(|ble| ble.use_2m_phy).unwrap_or(true),
             split_central_sleep_timeout_seconds: rmk.split_central_sleep_timeout_seconds,
             protocol_max_bulk_size: rmk.protocol_max_bulk_size,
             protocol_macro_chunk_size: rmk.protocol_macro_chunk_size,
@@ -220,6 +222,19 @@ fn resolve_passkey_enabled(ble: &crate::BleConfig) -> Result<Passkey, String> {
 mod tests {
     use super::resolve_passkey_enabled;
     use crate::{BleConfig, DEFAULT_PASSKEY_ENTRY_TIMEOUT_SECS, MIN_PASSKEY_ENTRY_TIMEOUT_SECS};
+
+    #[test]
+    fn runtime_phy_uses_the_configured_controller_mode() {
+        for (toml, expected) in [
+            ("", true),
+            ("[ble]\nenabled = true", true),
+            ("[ble]\nenabled = true\nuse_2m_phy = true", true),
+            ("[ble]\nenabled = true\nuse_2m_phy = false", false),
+        ] {
+            let cfg: crate::KeyboardTomlConfig = toml::from_str(toml).unwrap();
+            assert_eq!(cfg.build_constants(&["_ble"]).unwrap().ble_use_2m_phy, expected);
+        }
+    }
 
     #[test]
     fn validates_passkey_timeout() {
