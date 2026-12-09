@@ -145,36 +145,20 @@ where
             .cloned()
     }
 
-    pub(crate) fn accepts_host(&self, active_bond: Option<&ProfileInfo>, identity: &Identity) -> bool {
-        accepts_host_for_profile(&self.bonded_devices, active_bond, identity)
-    }
-
-    /// Synchronize the stack only after bonds change. Switching the HID host
-    /// must not rebuild the controller's resolving list on the shared radio.
-    pub(crate) fn sync_stack_bonds(&self) {
-        while let Some(identity) = self.stack.with_bond_information(|stack_bonds| {
-            stack_bonds
-                .iter()
-                .find(|stack_bond| {
-                    !self
-                        .bonded_devices
-                        .iter()
-                        .any(|bond| !bond.removed && bond.info.identity.match_identity(&stack_bond.identity))
-                })
-                .map(|bond| bond.identity)
-        }) {
+    /// Update bonding information in the stack according to the current active profile
+    pub(crate) fn update_stack_bonds(&self) {
+        let identities: heapless::Vec<Identity, NUM_BLE_PROFILE> = self
+            .stack
+            .with_bond_information(|bonds| bonds.iter().map(|b| b.identity).collect());
+        for identity in identities {
             if let Err(e) = self.stack.remove_bond_information(identity) {
                 debug!("Remove bond info error: {:?}", e);
-                break;
             }
         }
 
-        for bond in self.bonded_devices.iter().filter(|bond| !bond.removed) {
-            if !self
-                .stack
-                .with_bond_information(|stack_bonds| stack_bonds.contains(&bond.info))
-                && let Err(e) = self.stack.add_bond_information(bond.info.clone())
-            {
+        if let Some(info) = self.active_bond_info() {
+            debug!("Add bond info of profile {}: {:?}", info.slot_num, info);
+            if let Err(e) = self.stack.add_bond_information(info.info) {
                 debug!("Add bond info error: {:?}", e);
             }
         }
@@ -191,7 +175,7 @@ where
             if !self.bonded_devices[index].removed {
                 if self.bonded_devices[index].info != profile_info.info {
                     warn!("Discarding a new bond for an occupied Bluetooth profile");
-                    self.sync_stack_bonds();
+                    self.update_stack_bonds();
                 }
                 return;
             }
@@ -204,7 +188,7 @@ where
             }
         }
 
-        self.sync_stack_bonds();
+        self.update_stack_bonds();
 
         #[cfg(feature = "storage")]
         // Send bonding information to the flash task for saving
@@ -254,7 +238,8 @@ where
             }
         }
 
-        self.sync_stack_bonds();
+        // Update the active bonding information in the stack
+        self.update_stack_bonds();
 
         #[cfg(feature = "storage")]
         // Send the clear slot message to the flash task
@@ -271,6 +256,9 @@ where
         }
 
         set_ble_profile(profile);
+
+        // Update the active bonding information in the stack
+        self.update_stack_bonds();
 
         #[cfg(feature = "storage")]
         FLASH_CHANNEL
@@ -334,7 +322,7 @@ where
                         // Discard events from the connection that is about to close.
                         UPDATED_PROFILE.reset();
                         UPDATED_CCCD_TABLE.reset();
-                        self.sync_stack_bonds();
+                        self.update_stack_bonds();
                     }
                     info!("Update profile done");
                     break;
@@ -347,50 +335,5 @@ where
                 }
             }
         }
-    }
-}
-
-fn accepts_host_for_profile(bonds: &[ProfileInfo], active_bond: Option<&ProfileInfo>, identity: &Identity) -> bool {
-    match active_bond {
-        Some(bond) => bond.info.identity.match_identity(identity),
-        None => !bonds
-            .iter()
-            .any(|bond| !bond.removed && bond.info.identity.match_identity(identity)),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn identity(id: u8) -> Identity {
-        Identity::from(Address::random([id, 0, 0, 0, 0, 0xc0]))
-    }
-
-    #[test]
-    fn occupied_profile_still_accepts_only_its_own_host() {
-        let first_host = identity(1);
-        let other_host = identity(2);
-        let mut first = ProfileInfo::default();
-        first.info.identity = first_host;
-        let mut other = ProfileInfo::default();
-        other.info.identity = other_host;
-        other.slot_num = 1;
-        let bonds = [first, other];
-
-        assert!(accepts_host_for_profile(&bonds, Some(&bonds[0]), &first_host));
-        assert!(!accepts_host_for_profile(&bonds, Some(&bonds[0]), &other_host));
-        assert!(!accepts_host_for_profile(&bonds, None, &other_host));
-        assert!(accepts_host_for_profile(&bonds, None, &identity(3)));
-    }
-
-    #[test]
-    fn explicitly_cleared_profile_can_pair_again() {
-        let host = identity(1);
-        let mut old = ProfileInfo::default();
-        old.info.identity = host;
-        old.removed = true;
-
-        assert!(accepts_host_for_profile(&[old], None, &host));
     }
 }
