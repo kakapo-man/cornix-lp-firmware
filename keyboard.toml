@@ -89,6 +89,14 @@ split_peripherals_num = 1
 # save radio power. Any key press restores the normal 7.5 ms link.
 split_central_sleep_timeout_seconds = 600
 
+# Key events from both halves and the encoder wait here while the PC link is
+# stalled. If it fills up, right-half events (including releases) are lost and
+# the key appears stuck. pubs covers the left matrix, the encoder and the right
+# half publishing at once; one more than pubs panics.
+[event.keyboard]
+channel_size = 64
+pubs = 4
+
 # Hold-tap defaults for the layer-tap / mod-tap keys.
 [behavior.morse]
 # Hold-preferred behaviour: pressing ANY other key while a layer-tap / mod-tap is
