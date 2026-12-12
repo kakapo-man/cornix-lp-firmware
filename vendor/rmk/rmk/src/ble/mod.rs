@@ -5,7 +5,7 @@ use bt_hci::controller::{ControllerCmdAsync, ControllerCmdSync};
 use embassy_futures::join::join;
 use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_sync::signal::Signal;
-use embassy_time::{Duration, Instant, Timer, with_timeout};
+use embassy_time::{Duration, Timer, with_timeout};
 use rmk_types::ble::BleState;
 use rmk_types::connection::ConnectionType;
 use rmk_types::led_indicator::LedIndicator;
@@ -611,12 +611,6 @@ pub(crate) async fn set_conn_params<
     conn: &GattConnection<'a, 'b, P>,
     vial_activity: &VialActivity,
 ) {
-    let started = Instant::now();
-    let presets = [
-        (started + Duration::from_secs(5), Duration::from_millis(15)),
-        (started + Duration::from_secs(10), Duration::from_micros(7500)),
-    ];
-    let mut next_preset = 0;
     let params = |interval, max_latency| RequestedConnParams {
         min_connection_interval: interval,
         max_connection_interval: interval,
@@ -625,33 +619,19 @@ pub(crate) async fn set_conn_params<
         max_event_length: Duration::from_secs(0),
         supervision_timeout: Duration::from_secs(5),
     };
+    // Twice the 7.5 ms split interval, so the host link cannot claim every
+    // radio slot that the split link needs.
+    let normal = params(Duration::from_millis(15), 30);
+    // Listen every interval while Vial is reading its settings over BLE.
+    let vial = params(Duration::from_micros(7500), 0);
 
+    // Leave the link alone while the host discovers services.
+    Timer::after_secs(5).await;
     loop {
-        let deadline = presets.get(next_preset).map(|(time, _)| *time);
-        let wait_for_preset = async {
-            match deadline {
-                Some(time) => Timer::at(time).await,
-                None => core::future::pending().await,
-            }
-        };
-        match select(vial_activity.wait(), wait_for_preset).await {
-            Either::First(()) => {
-                // Keep the initial setup delay, then listen every interval
-                // while Vial is reading its settings over BLE.
-                Timer::at(presets[0].0).await;
-                let now = Instant::now();
-                let active_preset = presets.partition_point(|(time, _)| *time <= now) - 1;
-                update_conn_params(stack, conn.raw(), &params(presets[active_preset].1, 0)).await;
-                while with_timeout(Duration::from_secs(2), vial_activity.wait()).await.is_ok() {}
-                let now = Instant::now();
-                next_preset = presets.partition_point(|(time, _)| *time <= now);
-                update_conn_params(stack, conn.raw(), &params(presets[next_preset - 1].1, 30)).await;
-            }
-            Either::Second(()) => {
-                update_conn_params(stack, conn.raw(), &params(presets[next_preset].1, 30)).await;
-                next_preset += 1;
-            }
-        }
+        update_conn_params(stack, conn.raw(), &normal).await;
+        vial_activity.wait().await;
+        update_conn_params(stack, conn.raw(), &vial).await;
+        while with_timeout(Duration::from_secs(2), vial_activity.wait()).await.is_ok() {}
     }
 }
 

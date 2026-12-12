@@ -104,6 +104,23 @@ pub(crate) fn chip_init_default(hardware: &Hardware, peripheral_id: Option<usize
                 // For peripheral
                 6144
             };
+            // A split central serves the host link and the peripheral link with one radio.
+            // The controller reserves 7.5 ms per connection event by default, which is the
+            // whole split interval, so the two links keep blocking each other. Reserve
+            // 2.5 ms so both fit; the controller still extends an event when the radio is free.
+            let set_event_length = if peripheral_id.is_none() && peri_num > 0 {
+                quote! {
+                    ::defmt::unwrap!(
+                        ::bt_hci::controller::ControllerCmdSync::exec(
+                            &sdc,
+                            &::nrf_sdc::vendor::NordicEventLengthSet::new(2500),
+                        )
+                        .await
+                    );
+                }
+            } else {
+                quote! {}
+            };
             let ble_init = match &communication {
                 CommunicationConfig::Ble(_) | CommunicationConfig::Both(_, _) => quote! {
                     // Initialize nrf-sdc and ble stack
@@ -132,6 +149,7 @@ pub(crate) fn chip_init_default(hardware: &Hardware, peripheral_id: Option<usize
                     let mut rng = ::embassy_nrf::rng::Rng::new(p.RNG, Irqs);
                     let mut sdc_mem = ::nrf_sdc::Mem::<#sdc_mem_size>::new();
                     let sdc = ::defmt::unwrap!(build_sdc(sdc_p, &mut rng, &*mpsl, &mut sdc_mem));
+                    #set_event_length
                     let ble_addr = #ble_addr;
                     let mut host_resources = ::rmk::HostResources::new();
                     let stack = ::rmk::ble::build_ble_stack(
