@@ -138,6 +138,20 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tools/Watch-Cornix.ps1
 
 接続状態が変わった時刻を `logs/` に CSV で保存します。記録するのは接続状態だけで、入力内容は含みません。終了は `Ctrl+C` です。確認は2秒ごとなので、短い切断は記録されないことがあります。
 
+## Windows で入力の遅れを測る
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tools/Measure-KeyTiming.ps1
+```
+
+記録中に普段どおり打ち、`Ctrl+C` で止めます。キー入力が Windows に届いた時刻、左右、大まかな種類だけを `logs/` に保存し、どのキーを押したかは保存しません。Jiffy 75 も比較用に記録します。結果は次のコマンドで見ます。
+
+```bash
+python3 tools/analyze_key_timing.py logs/key-timing-日時.csv
+```
+
+Windows からは物理的に押した瞬間が見えないため、遅れは「押してから離すまでが20 ms未満」「文字キーが300 ms以上押されたまま」などの不自然な形から推定します。全体が常に同じだけ遅れる場合は検出できません。左右は QWERTY 配列を前提に判定します。
+
 ## ライセンス
 
 もとのプロジェクトと同じく、MIT または Apache-2.0 です。RMK のライセンスは `vendor/rmk/` にあります。
