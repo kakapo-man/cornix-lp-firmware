@@ -47,6 +47,7 @@
 | ペアリングできない | Windows から Cornix を削除し、Clear BT を実行してからやり直す |
 | PC の起動後、つながるのが遅い | どれかキーを押す。切断から5分たつと、キーを押すまで接続待ちを止めるため |
 | Vial Web が Bluetooth で `Starting up...` のまま進まない | [Windows 11 での回避手順](#windows-11-で-vial-web-を開く)を試す。USB の場合は左手側をつなぐ |
+| 入力が詰まる、途切れる | PC の Bluetooth アダプターを USB 延長ケーブルでキーボードの近くに置く（効果は未確認） |
 | まだ連続入力が起きる | 左手側を USB でつなぎ、Windows の Bluetooth から Cornix を外して試す。右手のキーでまだ起きるなら左右間の通信、起きなくなれば PC との無線が疑わしい |
 
 ### Windows 11 で Vial Web を開く
@@ -75,6 +76,16 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tools/Start-VialBle.ps
 Cornix の左手側は、**1つの無線で「PC」と「右手側」の両方と通信**しています。従来はどちらも 7.5 ms 間隔で、しかも1回の通信ごとに 7.5 ms を予約する設定でした。2つの通信が時間を取り合うため、「キーを離した」という通知が遅れることがあります。この遅れが Windows のキーリピート開始より長くなると、連続入力になります。
 
 同じ PC で安定していた別のキーボード（Jiffy 75）は、PC との通信が 15 ms 間隔でした。[Nordic の資料](https://github.com/nrfconnect/sdk-nrfxlib/blob/main/softdevice_controller/doc/scheduling.rst)も、2つの役割を同時に使う場合は予約時間を調整するよう勧めています。無線の衝突を直接測定したわけではありません。
+
+その後の測定で、**PC に届く Cornix の電波がかなり弱い**ことも分かりました。同じ PC で、接続待ちの信号の強さ（中央値）を比べた結果です。0に近いほど強く届いています。
+
+| キーボード | 強さ | 受信回数 |
+| --- | --- | --- |
+| Jiffy 75 | -68 dBm | 12 |
+| Cornix（送信出力 +8 dBm） | -84 dBm | 7 |
+| Cornix（元の 0 dBm） | 約 -92 dBm（計算値） | ― |
+
+各1台、1回ずつの測定です。Cornix の電波が弱い理由と、左右間の電波の強さは分かっていません。
 
 ### 入力の遅れと連続入力への対策
 
@@ -152,6 +163,14 @@ python3 tools/analyze_key_timing.py logs/key-timing-日時.csv
 ```
 
 Windows からは物理的に押した瞬間が見えないため、遅れは「押してから離すまでが20 ms未満」「文字キーが300 ms以上押されたまま」などの不自然な形から推定します。全体が常に同じだけ遅れる場合は検出できません。左右は QWERTY 配列を前提に判定します。
+
+## Windows で電波の強さを比べる
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tools/Measure-Signal.ps1
+```
+
+60秒の間に、左手側の電源を数回入れ直します。キーボードが信号を出すのは接続を待つ間だけなので、接続中は測れません。Jiffy 75 も同じ場所で測ると比べられます。分かるのはキーボードから PC に届く強さだけです。
 
 ## ライセンス
 

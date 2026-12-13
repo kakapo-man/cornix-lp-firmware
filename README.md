@@ -51,6 +51,8 @@ The left half uses **one radio for both the PC and the right half**. Both links 
 | Transmit at +8 dBm (the chip's maximum) on both halves, not 0 dBm | Strengthen the links to the PC and between the halves. The left half's battery should drain slightly faster (not measured). | `keyboard.toml`, `default_tx_power` |
 | Keep scanning during debounce ([RMK #1237](https://github.com/rmk-rs/rmk/pull/1237)) | Stop noise from counting as a key press | `vendor/rmk/rmk/src/matrix.rs` |
 
+Later measurements also showed that the Cornix signal reaches the PC weakly: a median of -84 dBm at +8 dBm output (7 samples), against -68 dBm for a Jiffy 75 (12 samples). At the original 0 dBm that would be about -92 dBm. One unit of each was measured once with `tools/Measure-Signal.ps1`. If input still stalls, try moving the PC's Bluetooth adapter close to the keyboard with a USB extension cable (not tested).
+
 Other changes cover faster discovery after a disconnect, protection of existing pairings, resetting saved settings when the firmware changes, idle power and mouse wheel direction. The [Japanese README](README.ja.md) lists each one. To see every change since the original source was imported, run `git diff 522c745 -- vendor keyboard.toml src`.
 
 ## Build
