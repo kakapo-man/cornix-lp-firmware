@@ -49,7 +49,7 @@ resolution = 4
 [ble]
 enabled = true
 use_2m_phy = false
-default_tx_power = 0
+default_tx_power = 8
 # Battery sense: AIN3 (P0.05) through a 2.0M / 2.806M external divider.
 battery_adc_pin = "P0_05"
 adc_divider_measured = 2000

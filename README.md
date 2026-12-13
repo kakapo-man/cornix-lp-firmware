@@ -7,7 +7,7 @@ Unofficial firmware for the **Cornix LP** split keyboard. It aims to reduce two 
 
 [日本語（詳細版）](README.ja.md)
 
-> **Status:** on one Cornix LP with Windows 11, it feels steadier than before. One unwanted repeat (`oooo`) still happened after the fix, so the problem is not fully solved. This is not made by the manufacturer. Flash it at your own risk.
+> **Status:** on one Cornix LP with Windows 11, it feels steadier than before. Early use with the higher transmit power has been good, but it has not been confirmed over a longer period. This is not made by the manufacturer. Flash it at your own risk.
 
 ## How to use
 
@@ -48,6 +48,7 @@ The left half uses **one radio for both the PC and the right half**. Both links 
 | Reserve 2.5 ms per connection event, not 7.5 ms | Let both links fit | `vendor/rmk/rmk-macro/src/codegen/chip/chip_init.rs` |
 | Talk to the PC every 15 ms, not 7.5 ms | Leave radio time for the right half | `vendor/rmk/rmk/src/ble/mod.rs` |
 | Queue 64 key events, not 16, and allow 4 publishers, not 2 | Avoid lost releases and a crash when the PC link stalls | `keyboard.toml`, `[event.keyboard]` |
+| Transmit at +8 dBm (the chip's maximum) on both halves, not 0 dBm | Strengthen the links to the PC and between the halves. The left half's battery should drain slightly faster (not measured). | `keyboard.toml`, `default_tx_power` |
 | Keep scanning during debounce ([RMK #1237](https://github.com/rmk-rs/rmk/pull/1237)) | Stop noise from counting as a key press | `vendor/rmk/rmk/src/matrix.rs` |
 
 Other changes cover faster discovery after a disconnect, protection of existing pairings, resetting saved settings when the firmware changes, idle power and mouse wheel direction. The [Japanese README](README.ja.md) lists each one. To see every change since the original source was imported, run `git diff 522c745 -- vendor keyboard.toml src`.
