@@ -25,7 +25,13 @@ Unofficial firmware for the **Cornix LP** split keyboard. It aims to reduce two 
 | Clear the current host's pairing | Hold `MO(3)`, press `B` |
 | Clear the pairing between the halves | Hold `MO(3)`, hold `Q` for 5 seconds |
 
-Clear a host's pairing before using its slot with another PC. To unlock Vial, use the two ends of the left half's top row (`Tab` and `T` by default). Vial can be slow over Bluetooth; USB on the left half is faster.
+Clear a host's pairing before using its slot with another PC. To unlock Vial, use the two ends of the left half's top row (`Tab` and `T` by default).
+
+If Vial Web stalls at `Starting up...` over Bluetooth on Windows 11, close Vial and run the command below with Cornix connected. When it prints `Ready`, reopen [Vial Web](https://vial.rocks/) and click **Start Vial** within 60 seconds. This temporary Windows connection request also works with the previous firmware and leaves pairing and keymaps intact. USB on the left half is another option.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tools/Start-VialBle.ps1
+```
 
 ## What it is based on
 

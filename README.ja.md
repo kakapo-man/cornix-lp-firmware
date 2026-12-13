@@ -46,8 +46,18 @@
 | --- | --- |
 | ペアリングできない | Windows から Cornix を削除し、Clear BT を実行してからやり直す |
 | PC の起動後、つながるのが遅い | どれかキーを押す。切断から5分たつと、キーを押すまで接続待ちを止めるため |
-| Vial が遅い | 左手側を USB でつなぐ。Bluetooth 経由では遅くなることがある |
+| Vial Web が Bluetooth で `Starting up...` のまま進まない | [Windows 11 での回避手順](#windows-11-で-vial-web-を開く)を試す。USB の場合は左手側をつなぐ |
 | まだ連続入力が起きる | 左手側を USB でつなぎ、Windows の Bluetooth から Cornix を外して試す。右手のキーでまだ起きるなら左右間の通信、起きなくなれば PC との無線が疑わしい |
+
+### Windows 11 で Vial Web を開く
+
+書き換え前のファームウェアでも試せます。Cornix を Bluetooth で接続し、Vial を閉じてから、リポジトリのルートで以下を実行します。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./tools/Start-VialBle.ps1
+```
+
+`Ready` が出たら、60秒以内に [Vial Web](https://vial.rocks/) を開き直し、`Start Vial` から接続します。スクリプトは Windows に一時的に低遅延の接続を要求し、終了時に要求を解除します。キー配置やペアリングは変更しません。
 
 ## 何をもとにしているか
 
