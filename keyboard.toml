@@ -109,6 +109,14 @@ split_central_sleep_timeout_seconds = 3600
 channel_size = 64
 pubs = 4
 
+# Charging-state subscribers on the right half: the battery processor, the LED
+# indicator (src/ws2812.rs) and the split link (created when the left half
+# connects). RMK adds 1 for the split link to this value, so 2 gives 3 slots.
+# The default (1, so 2 slots) made the right half panic the moment the left half
+# connected, once it measured its own battery.
+[event.charging_state]
+subs = 2
+
 # Hold-tap defaults for the layer-tap / mod-tap keys.
 [behavior.morse]
 # Hold-preferred behaviour: pressing ANY other key while a layer-tap / mod-tap is
