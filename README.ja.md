@@ -106,7 +106,7 @@ Cornix の左手側は、**1つの無線で「PC」と「右手側」の両方�
 | 通信速度の設定（1M）を、PC と左右間の両方に反映 | 2M への切り替えが失敗を繰り返す経路をなくす | `vendor/rmk/rmk/src/ble/mod.rs` |
 | 内蔵クロックの誤差を 500 ppm と宣言（[RMK #1080](https://github.com/rmk-rs/rmk/pull/1080)） | 時計のずれで通信を取りこぼさないようにする | `chip_init.rs` |
 | 中身の違う版を書き込んだら、保存済みの設定を初期化 | 古い設定が残って不具合が出るのを防ぐ | `vendor/rmk/rmk/build.rs`、`storage/mod.rs` |
-| 10分間入力がなければ、左右間の通信を省電力にする | 電池の消費を減らす | `keyboard.toml` |
+| 1時間入力がなければ、左右間の通信を省電力にする | 電池の消費を減らす。会議などで少し手を離しただけでは省電力に入らず、すぐ打ち始められるようにする | `keyboard.toml` の `split_central_sleep_timeout_seconds` |
 | マウスホイールの上下を修正（[RMK #1384](https://github.com/rmk-rs/rmk/pull/1384)） | 逆方向にスクロールする不具合を直す | `vendor/rmk/rmk/src/keyboard/mouse.rs` |
 
 すべての差分は `git diff 522c745 -- vendor keyboard.toml src` で見られます。`522c745` は、もとのソースを取り込んだ時点のコミットです。
