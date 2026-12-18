@@ -62,12 +62,12 @@ pub(crate) async fn cycle_split_sleep() {
 }
 
 /// Transmit power choices in dBm. The nRF52840 tops out at +8 dBm.
-pub const TX_POWER_CHOICES_DBM: [i8; 4] = [2, 4, 6, 8];
+pub const TX_POWER_CHOICES_DBM: [i8; 5] = [0, 2, 4, 6, 8];
 
 /// Starts at +8 dBm, the `default_tx_power` in keyboard.toml. That value is
 /// also what advertising (searching for the PC or the other half) keeps using:
 /// only established connections follow this setting.
-static TX_POWER_INDEX: AtomicU8 = AtomicU8::new(3);
+static TX_POWER_INDEX: AtomicU8 = AtomicU8::new(TX_POWER_CHOICES_DBM.len() as u8 - 1);
 
 /// Connection handles whose transmit power follows the setting: the PC link
 /// (central only) and the split link. `NO_CONN` when not known yet.

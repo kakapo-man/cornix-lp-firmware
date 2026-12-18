@@ -52,7 +52,7 @@
         },
         {
             "name": "TX_POWER",
-            "title": "Radio transmit power of both halves: 2 / 4 / 6 / 8 dBm (press to cycle)",
+            "title": "Radio transmit power of both halves: 0 / 2 / 4 / 6 / 8 dBm (press to cycle)",
             "shortName": "TX\nPower"
         }
     ],

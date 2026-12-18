@@ -425,8 +425,9 @@ impl Ws2812Indicator {
 
     /// A power setting was changed with its key: blink `index + 1` times.
     /// Split-link sleep timeout: purple, 1 = 30 min, 2 = 60 min, 3 = 120 min,
-    /// 4 = never. Transmit power: cyan, 1 = 2 dBm, 2 = 4 dBm, 3 = 6 dBm,
-    /// 4 = 8 dBm (the right half blinks too once it has received the value).
+    /// 4 = never. Transmit power: cyan, 1 = 0 dBm, 2 = 2 dBm, 3 = 4 dBm,
+    /// 4 = 6 dBm, 5 = 8 dBm (the right half blinks too once it has received
+    /// the value).
     async fn on_power_setting_changed_event(&mut self, event: PowerSettingChangedEvent) {
         self.notice_color = match event.kind {
             PowerSettingKind::SplitSleep => PURPLE,
