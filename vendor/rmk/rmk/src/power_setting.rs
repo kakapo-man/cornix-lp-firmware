@@ -11,6 +11,9 @@
 //! - transmit power: radio power of each connection, on both halves. The
 //!   central forwards a change to the peripheral over the split link, and the
 //!   peripheral saves and applies it too.
+//! - deep sleep timeout: how long without key input before a half powers off
+//!   (system off) until a key wakes it. Kept on both halves like the transmit
+//!   power; the firmware's deep sleep processor does the timing and power-off.
 
 use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 
@@ -59,6 +62,86 @@ pub(crate) async fn cycle_split_sleep() {
         kind: PowerSettingKind::SplitSleep,
         index: next,
     });
+}
+
+/// Deep sleep timeout choices in seconds: never, 2 h, 4 h.
+pub const DEEP_SLEEP_CHOICES_SECS: [u32; 3] = [0, 2 * 60 * 60, 4 * 60 * 60];
+
+/// Starts at 2 h.
+static DEEP_SLEEP_INDEX: AtomicU8 = AtomicU8::new(1);
+
+/// Key input (or a setting change) on this half; restarts the deep sleep timer.
+static ACTIVITY: embassy_sync::signal::Signal<crate::RawMutex, ()> = embassy_sync::signal::Signal::new();
+
+/// Current deep sleep timeout in seconds; `0` means never.
+pub fn deep_sleep_timeout_secs() -> u32 {
+    let index = DEEP_SLEEP_INDEX.load(Ordering::Acquire) as usize;
+    DEEP_SLEEP_CHOICES_SECS[index.min(DEEP_SLEEP_CHOICES_SECS.len() - 1)]
+}
+
+pub(crate) fn deep_sleep_index() -> u8 {
+    DEEP_SLEEP_INDEX.load(Ordering::Acquire)
+}
+
+/// Note key input on this half (central: any key of either half; peripheral:
+/// its own keys).
+pub(crate) fn note_activity() {
+    ACTIVITY.signal(());
+}
+
+/// Wait for key input on this half, or for a deep sleep setting change.
+pub async fn wait_activity() {
+    ACTIVITY.wait().await
+}
+
+/// Move to the next deep sleep timeout (central key). Forwarded to the
+/// peripheral like the transmit power.
+pub(crate) async fn cycle_deep_sleep() {
+    let next = (deep_sleep_index() + 1) % DEEP_SLEEP_CHOICES_SECS.len() as u8;
+    set_deep_sleep_index(next).await;
+}
+
+/// Use, save and announce a deep sleep timeout. On the peripheral this is
+/// called with the value forwarded by the central.
+pub(crate) async fn set_deep_sleep_index(index: u8) {
+    if index as usize >= DEEP_SLEEP_CHOICES_SECS.len() {
+        return;
+    }
+    DEEP_SLEEP_INDEX.store(index, Ordering::Release);
+    info!("Deep sleep timeout: {}s", deep_sleep_timeout_secs());
+
+    #[cfg(feature = "storage")]
+    crate::storage::write_power_setting(PowerSettingKind::DeepSleep, index).await;
+
+    // Restart the deep sleep timer with the new value.
+    note_activity();
+    publish_event(PowerSettingChangedEvent {
+        kind: PowerSettingKind::DeepSleep,
+        index,
+    });
+}
+
+/// Index of a setting the central keeps in step with the peripheral.
+pub(crate) fn synced_index(kind: PowerSettingKind) -> u8 {
+    match kind {
+        PowerSettingKind::TxPower => tx_power_index(),
+        PowerSettingKind::DeepSleep => deep_sleep_index(),
+        PowerSettingKind::SplitSleep => SPLIT_SLEEP_INDEX.load(Ordering::Acquire),
+    }
+}
+
+/// Apply a setting forwarded by the central (peripheral side). Only a new
+/// value is saved and applied.
+pub(crate) async fn apply_synced(kind: PowerSettingKind, index: u8) {
+    if index == synced_index(kind) {
+        return;
+    }
+    match kind {
+        PowerSettingKind::TxPower => set_tx_power_index(index).await,
+        PowerSettingKind::DeepSleep => set_deep_sleep_index(index).await,
+        // Only the central slows the split link; nothing to do here.
+        PowerSettingKind::SplitSleep => {}
+    }
 }
 
 /// Transmit power choices in dBm. The nRF52840 tops out at +8 dBm.
@@ -196,9 +279,15 @@ pub(crate) async fn load_from_storage() {
     {
         TX_POWER_INDEX.store(index, Ordering::Release);
     }
+    if let Some(index) = crate::storage::read_power_setting(PowerSettingKind::DeepSleep).await
+        && (index as usize) < DEEP_SLEEP_CHOICES_SECS.len()
+    {
+        DEEP_SLEEP_INDEX.store(index, Ordering::Release);
+    }
     info!(
-        "Split sleep timeout: {}s, TX power: {} dBm",
+        "Split sleep timeout: {}s, TX power: {} dBm, deep sleep timeout: {}s",
         split_sleep_timeout_secs(),
-        tx_power_dbm()
+        tx_power_dbm(),
+        deep_sleep_timeout_secs()
     );
 }

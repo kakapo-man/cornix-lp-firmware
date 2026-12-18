@@ -54,6 +54,11 @@
             "name": "TX_POWER",
             "title": "Radio transmit power of both halves: 0 / 2 / 4 / 6 / 8 dBm (press to cycle)",
             "shortName": "TX\nPower"
+        },
+        {
+            "name": "DEEP_SLEEP",
+            "title": "Deep sleep (power off until a key is pressed) after: never / 2 h / 4 h (press to cycle)",
+            "shortName": "Deep\nSleep"
         }
     ],
     "layouts": {

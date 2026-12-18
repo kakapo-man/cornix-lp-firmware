@@ -84,6 +84,8 @@ impl<const ROW: usize, const COL: usize, const ROW_OFFSET: usize, const COL_OFFS
         let mut clear_peer_sub = crate::event::ClearPeerEvent::subscriber();
         #[cfg(feature = "_ble")]
         let mut power_setting_sub = crate::event::PowerSettingChangedEvent::subscriber();
+        #[cfg(feature = "_ble")]
+        let mut deep_sleep_sub = crate::event::DeepSleepRequestEvent::subscriber();
 
         #[cfg(feature = "display")]
         let mut wpm_sub = crate::event::WpmUpdateEvent::subscriber();
@@ -103,15 +105,18 @@ impl<const ROW: usize, const COL: usize, const ROW_OFFSET: usize, const COL_OFFS
         {
             return;
         }
-        // The peripheral applies the transmit power too. Send it on every
-        // connect, so a change made while the halves were apart still arrives.
+        // The peripheral keeps the transmit power and deep sleep timeout too.
+        // Send them on every connect, so a change made while the halves were
+        // apart still arrives.
         #[cfg(feature = "_ble")]
-        if self
-            .send(&SplitMessage::TxPower(crate::power_setting::tx_power_index()))
-            .await
-            .is_err()
-        {
-            return;
+        for kind in [
+            crate::event::PowerSettingKind::TxPower,
+            crate::event::PowerSettingKind::DeepSleep,
+        ] {
+            let index = crate::power_setting::synced_index(kind);
+            if self.send(&SplitMessage::PowerSetting(kind, index)).await.is_err() {
+                return;
+            }
         }
 
         loop {
@@ -135,14 +140,15 @@ impl<const ROW: usize, const COL: usize, const ROW_OFFSET: usize, const COL_OFFS
                         }
                         SplitMessage::ClearPeer
                     },
-                    with_feature("_ble"): index = async {
+                    with_feature("_ble"): e = async {
                         loop {
                             let e = power_setting_sub.next_event().await;
-                            if e.kind == crate::event::PowerSettingKind::TxPower {
-                                break e.index;
+                            if e.kind != crate::event::PowerSettingKind::SplitSleep {
+                                break e;
                             }
                         }
-                    }.fuse() => SplitMessage::TxPower(index),
+                    }.fuse() => SplitMessage::PowerSetting(e.kind, e.index),
+                    with_feature("_ble"): _ = deep_sleep_sub.next_event().fuse() => SplitMessage::DeepSleep,
                     with_feature("display"): e = wpm_sub.next_event().fuse() => SplitMessage::Wpm(e.0),
                     with_feature("display"): e = modifier_sub.next_event().fuse() => SplitMessage::Modifier(e.modifier.into_bits()),
                     with_feature("display"): e = sleep_sub.next_event().fuse() => SplitMessage::SleepState(e.0),

@@ -54,8 +54,12 @@ pub(crate) enum SplitMessage {
     /// Battery status, from peripheral to central
     #[cfg(feature = "_ble")]
     BatteryStatus(BatteryStatusEvent),
-    /// Transmit power choice (index into `power_setting::TX_POWER_CHOICES_DBM`),
-    /// from central to peripheral on connect and on every change
+    /// A power setting the peripheral keeps too (transmit power, deep sleep
+    /// timeout) and its choice index, from central to peripheral on connect
+    /// and on every change
     #[cfg(feature = "_ble")]
-    TxPower(u8),
+    PowerSetting(crate::event::PowerSettingKind, u8),
+    /// Enter deep sleep now, from central to peripheral
+    #[cfg(feature = "_ble")]
+    DeepSleep,
 }

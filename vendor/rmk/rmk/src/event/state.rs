@@ -60,22 +60,34 @@ impl SleepStateEvent {
 impl_payload_wrapper!(SleepStateEvent, bool);
 
 /// Which runtime power setting a [`PowerSettingChangedEvent`] refers to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, postcard::experimental::max_size::MaxSize,
+)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum PowerSettingKind {
     /// Split-link sleep timeout (see `power_setting::SPLIT_SLEEP_CHOICES_SECS`).
     SplitSleep,
     /// Transmit power (see `power_setting::TX_POWER_CHOICES_DBM`).
     TxPower,
+    /// Deep sleep timeout (see `power_setting::DEEP_SLEEP_CHOICES_SECS`).
+    DeepSleep,
 }
 
 /// A power setting was changed with its key. `index` is the position of the
 /// new choice in that setting's list, so an indicator can show it (for
 /// example as `index + 1` blinks).
-#[event(channel_size = 2, pubs = 1, subs = 3)]
+#[event(channel_size = 2, pubs = 1, subs = 4)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct PowerSettingChangedEvent {
     pub kind: PowerSettingKind,
     pub index: u8,
 }
+
+/// Put this half into deep sleep (system off) now. Published by the half whose
+/// idle timer ran out; the central also forwards it to the peripheral so both
+/// halves sleep together. The firmware's deep sleep processor does the work.
+#[event(channel_size = 2, pubs = 2, subs = 3)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct DeepSleepRequestEvent;

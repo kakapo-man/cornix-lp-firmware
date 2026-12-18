@@ -64,6 +64,19 @@ Vial では、キー一覧の「User」に `LR Sleep`（2行で「LR / Sleep」�
 
 変わるのは、PC との接続と左右間の接続の電波です。PC や相手を探している間（つながる前）の電波は、いつも 8 dBm です。Vial では「User」に `TX Power` として表示されます。
 
+### ディープスリープ（長く使わないと電源をほぼ切る）
+
+決めた時間キー入力がないと、左右それぞれがほぼ電源オフの状態（ディープスリープ）になり、電池をほとんど使わなくなります。Bluetooth も切れます。
+
+| 操作 | キー |
+| --- | --- |
+| なし → 2時間 → 4時間 → なし…と順に切り替え（Deep Sleep） | `MO(3)` を押しながら `R` |
+
+- 切り替えると、左手側の左の LED が黄色で点滅し、回数で今の設定を知らせます（1回 = なし、2回 = 2時間、3回 = 4時間）。初期値は2時間です。設定は左右それぞれに保存され、電源を切っても残ります。
+- 左手側が眠るときは、右手側にも知らせて一緒に眠らせます。右手側は、自分のキーが決めた時間押されなかったときにも眠ります。
+- **起こすときは、左右それぞれのどれかのキーを1回押してください。** 押した側だけが目を覚まし、1〜3秒ほどで PC と左右にまたつながります。起こすために押したキーは入力されません。
+- USB をつないでいる間は眠りません。
+
 ### キーオーバーライド（修飾キーを押しているときだけ別のキーにする）
 
 Vial の「Key Overrides」タブで、16件まで設定できます。たとえば Shift + `Backspace` で `Delete` を出すには、Enable にチェックし、Trigger に `Backspace`、Replacement に `Delete`、Trigger mods と Suppressed mods に `LShift` と `RShift` を選びます。設定はキーボードに保存されます。
@@ -143,6 +156,7 @@ Cornix の左手側は、**1つの無線で「PC」と「右手側」の両方�
 | 中身の違う版を書き込んだら、保存済みの設定を初期化 | 古い設定が残って不具合が出るのを防ぐ | `vendor/rmk/rmk/build.rs`、`storage/mod.rs` |
 | 1時間入力がなければ、左右間の通信を省電力にする。時間はキーで なし / 60分 / 120分 に切り替えられる | 電池の消費を減らす。会議などで少し手を離しただけでは省電力に入らず、すぐ打ち始められるようにする | `vendor/rmk/rmk/src/power_setting.rs`、`keyboard.toml` の `split_central_sleep_timeout_seconds`（初期値） |
 | マウスホイールの上下を修正（[RMK #1384](https://github.com/rmk-rs/rmk/pull/1384)） | 逆方向にスクロールする不具合を直す | `vendor/rmk/rmk/src/keyboard/mouse.rs` |
+| 決めた時間入力がなければディープスリープ（System OFF）に入り、キーで起きる。時間はキーで なし / 2時間 / 4時間 | 放置中の電池の消費をほぼなくす | `src/deep_sleep.rs`、`vendor/rmk/rmk/src/power_setting.rs` |
 | Vial のキーオーバーライドに対応（RMK の Fork として保存） | RMK では未実装で、Vial から設定できなかった | `vendor/rmk/rmk/src/host/via/vial.rs`、`keyboard.toml` の `fork_max_num` |
 
 すべての差分は `git diff 522c745 -- vendor keyboard.toml src` で見られます。`522c745` は、もとのソースを取り込んだ時点のコミットです。

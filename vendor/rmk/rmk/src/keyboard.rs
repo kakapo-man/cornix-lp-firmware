@@ -363,6 +363,9 @@ impl<'a> Keyboard<'a> {
         // Update activity time for BLE split central sleep management
         #[cfg(all(feature = "split", feature = "_ble"))]
         update_activity_time();
+        // ... and for deep sleep
+        #[cfg(all(feature = "split", feature = "_ble"))]
+        crate::power_setting::note_activity();
 
         // Capture the event time once per event and thread it through.
         let event_time = Instant::now();
@@ -1685,9 +1688,13 @@ impl<'a> Keyboard<'a> {
                     #[cfg(feature = "split")]
                     crate::power_setting::cycle_split_sleep().await;
                 } else if id == NUM_BLE_PROFILE as u8 + 6 {
-                    // Cycle the transmit power of both halves: 2 -> 4 -> 6 -> 8 dBm.
+                    // Cycle the transmit power of both halves: 0 -> 2 -> 4 -> 6 -> 8 dBm.
                     #[cfg(feature = "split")]
                     crate::power_setting::cycle_tx_power().await;
+                } else if id == NUM_BLE_PROFILE as u8 + 7 {
+                    // Cycle the deep sleep timeout of both halves: never -> 2 h -> 4 h.
+                    #[cfg(feature = "split")]
+                    crate::power_setting::cycle_deep_sleep().await;
                 }
             }
         }

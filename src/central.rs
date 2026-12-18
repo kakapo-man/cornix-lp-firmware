@@ -5,13 +5,25 @@ use rmk::macros::rmk_central;
 
 #[path = "ws2812.rs"]
 mod ws2812;
+#[path = "deep_sleep.rs"]
+mod deep_sleep;
 
 #[rmk_central]
 mod keyboard_central {
     use embassy_nrf::gpio::{Level, Output, OutputDrive};
     use embassy_nrf::pwm::{Config, Prescaler, SequenceLoad, SequencePwm};
 
+    use crate::deep_sleep::{DeepSleep, PinNo, pin};
     use crate::ws2812::{PWM_TOP, Role, Ws2812Indicator};
+
+    /// Deep sleep after the chosen idle time; any left key wakes the left half.
+    #[register_processor(poll)]
+    fn deep_sleep() -> DeepSleep {
+        // Left matrix pins, as in keyboard.toml `[split.central.matrix]`.
+        static ROWS: [PinNo; 4] = [pin(0, 30), pin(0, 31), pin(0, 29), pin(0, 2)];
+        static COLS: [PinNo; 7] = [pin(0, 28), pin(0, 3), pin(1, 10), pin(1, 11), pin(1, 13), pin(0, 9), pin(0, 10)];
+        DeepSleep::new(&ROWS, &COLS, pin(0, 13))
+    }
 
     /// Left half: WS2812 data on P0.24, LED rail (ext-power) on P0.13.
     /// Driven by PWM0 + EasyDMA — no CPU timing loop, so the BLE radio is undisturbed.

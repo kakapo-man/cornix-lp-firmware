@@ -82,7 +82,12 @@ impl<S: SplitWriter + SplitReader> SplitPeripheral<S> {
         loop {
             let read_message_to_send = async {
                 crate::select_biased_with_feature! {
-                    e = key_sub.next_message_pure().fuse() => SplitMessage::Key(e),
+                    e = key_sub.next_message_pure().fuse() => {
+                        // Own key input keeps this half out of deep sleep.
+                        #[cfg(feature = "_ble")]
+                        crate::power_setting::note_activity();
+                        SplitMessage::Key(e)
+                    },
                     with_feature("_ble"): e = charging_state_sub.next_message_pure().fuse() => {
                         SplitMessage::BatteryStatus(BatteryStatus::Available {
                             charge_state: e.charging.into(),
@@ -121,13 +126,16 @@ impl<S: SplitWriter + SplitReader> SplitPeripheral<S> {
                             // Publish Layer event
                             publish_event(LayerChangeEvent::new(layer));
                         }
-                        // The central sends the transmit power on every connect;
-                        // only a new value is saved, applied and shown on the LEDs.
+                        // The central sends these settings on every connect; only a
+                        // new value is saved and applied.
                         #[cfg(feature = "_ble")]
-                        SplitMessage::TxPower(index) => {
-                            if index != crate::power_setting::tx_power_index() {
-                                crate::power_setting::set_tx_power_index(index).await;
-                            }
+                        SplitMessage::PowerSetting(kind, index) => {
+                            crate::power_setting::apply_synced(kind, index).await;
+                        }
+                        // The central is going into deep sleep: follow it.
+                        #[cfg(feature = "_ble")]
+                        SplitMessage::DeepSleep => {
+                            publish_event(crate::event::DeepSleepRequestEvent);
                         }
                         #[cfg(feature = "display")]
                         SplitMessage::Wpm(wpm) => {
