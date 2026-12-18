@@ -1680,7 +1680,7 @@ impl<'a> Keyboard<'a> {
                     #[cfg(not(feature = "_no_usb"))]
                     crate::state::toggle_preferred().await;
                 } else if id == NUM_BLE_PROFILE as u8 + 5 {
-                    // Cycle the split-link sleep timeout: 30 min -> 60 min -> 120 min -> never.
+                    // Cycle the split-link sleep timeout: never -> 60 min -> 120 min.
                     // (+4 is Clear Peer, handled on press above.)
                     #[cfg(feature = "split")]
                     crate::power_setting::cycle_split_sleep().await;

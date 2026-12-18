@@ -47,7 +47,7 @@
         },
         {
             "name": "LR_SLEEP",
-            "title": "Left-right link power saving after: 30 min / 60 min / 120 min / never (press to cycle)",
+            "title": "Left-right link power saving after: never / 60 min / 120 min (press to cycle)",
             "shortName": "LR\nSleep"
         },
         {

@@ -17,10 +17,10 @@ use core::sync::atomic::{AtomicU8, AtomicU16, Ordering};
 use crate::SPLIT_CENTRAL_SLEEP_TIMEOUT_SECONDS;
 use crate::event::{PowerSettingChangedEvent, PowerSettingKind, publish_event};
 
-/// Split-link sleep timeout choices in seconds: 30 min, 60 min, 120 min, never.
+/// Split-link sleep timeout choices in seconds: never, 60 min, 120 min.
 /// `0` disables the idle timeout (the link still sleeps while the host is
 /// suspended).
-pub const SPLIT_SLEEP_CHOICES_SECS: [u32; 4] = [30 * 60, 60 * 60, 120 * 60, 0];
+pub const SPLIT_SLEEP_CHOICES_SECS: [u32; 3] = [0, 60 * 60, 120 * 60];
 
 /// Start from `split_central_sleep_timeout_seconds` in keyboard.toml when it is
 /// one of the choices, otherwise from 60 min.
