@@ -17,6 +17,7 @@ use rmk_types::action::{EncoderAction, KeyAction};
 use rmk_types::battery::BatteryStatus;
 use rmk_types::combo::Combo as ComboConfig;
 use rmk_types::connection::ConnectionStatus;
+use rmk_types::fork::Fork;
 use rmk_types::led_indicator::LedIndicator;
 use rmk_types::morse::{Morse, MorseProfile};
 
@@ -189,6 +190,29 @@ impl<'a> KeyboardContext<'a> {
         FLASH_CHANNEL.send(FlashOperationMessage::Combo { idx, config }).await;
         #[cfg(not(feature = "storage"))]
         let _ = config;
+    }
+
+    // ── Forks (Vial: key overrides) ──────────────────────────────────────
+
+    pub fn with_forks<R>(&self, f: impl FnOnce(&[Fork]) -> R) -> R {
+        self.keymap.with_forks(f)
+    }
+
+    /// Replace the fork at `idx` and persist. No-op if `idx` is out of range.
+    pub async fn set_fork(&self, idx: u8, fork: Fork) {
+        let valid = self.keymap.with_forks_mut(|forks| {
+            if let Some(slot) = forks.get_mut(idx as usize) {
+                *slot = fork;
+                true
+            } else {
+                false
+            }
+        });
+        if !valid {
+            return;
+        }
+        #[cfg(feature = "storage")]
+        FLASH_CHANNEL.send(FlashOperationMessage::Fork { idx, fork }).await;
     }
 
     // ── Morses (Vial: tap-dance) ─────────────────────────────────────────

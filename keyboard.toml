@@ -81,6 +81,9 @@ unlock_keys = [[0, 0], [0, 5]]
 [rmk]
 ble_profiles_num = 3
 combo_max_num = 32
+# Key overrides set in Vial are stored as forks, so this is also the number of
+# key override slots Vial shows.
+fork_max_num = 16
 morse_max_num = 32
 debounce_time = 5
 split_peripherals_num = 1

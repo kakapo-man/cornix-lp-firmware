@@ -29,6 +29,8 @@ Unofficial firmware for the **Cornix LP** split keyboard. It aims to reduce two 
 
 After `LR Sleep`, the left LED of the left half blinks purple: 1 = never, 2 = 60 min, 3 = 120 min. After `TX Power`, the same LED blinks cyan: 1 = 0 dBm, 2 = 2 dBm, 3 = 4 dBm, 4 = 6 dBm, 5 = 8 dBm. The value is also sent to the right half (its LEDs stay dark), or when the halves reconnect. It applies to the PC link and the link between the halves; searching before a connection always uses 8 dBm. Both settings are kept when the power is off and go back to their defaults (60 min, 8 dBm) when new firmware is flashed. In Vial, the keys are listed under User.
 
+Key overrides can be set in Vial's Key Overrides tab (16 slots). They are stored as RMK forks, so the layer mask and the options are ignored, several kinds of trigger modifier mean "any of them" rather than "all of them", and unticking Enable deletes the entry.
+
 Clear a host's pairing before using its slot with another PC. To unlock Vial, use the two ends of the left half's top row (`Tab` and `T` by default).
 
 If Vial Web stalls at `Starting up...` over Bluetooth on Windows 11, close Vial and run the command below with Cornix connected. When it prints `Ready`, reopen [Vial Web](https://vial.rocks/) and click **Start Vial** within 60 seconds. This temporary Windows connection request also works with the previous firmware and leaves pairing and keymaps intact. USB on the left half is another option.

@@ -1,6 +1,6 @@
 use byteorder::{BigEndian, ByteOrder, LittleEndian};
 use rmk_types::action::KeyAction;
-use rmk_types::constants::{COMBO_MAX_LENGTH, COMBO_MAX_NUM, MORSE_MAX_NUM};
+use rmk_types::constants::{COMBO_MAX_LENGTH, COMBO_MAX_NUM, FORK_MAX_NUM, MORSE_MAX_NUM};
 use rmk_types::morse::{DOUBLE_TAP, HOLD, HOLD_AFTER_TAP, Morse, MorseMode, TAP};
 use rmk_types::protocol::vial::{SettingKey, VIAL_EP_SIZE, VIAL_PROTOCOL_VERSION, VialCommand, VialDynamic};
 
@@ -250,8 +250,8 @@ pub(crate) async fn process_vial<'a>(
                     debug!("DynamicEntryOp - DynamicVialGetNumberOfEntries");
                     report.input_data[0] = core::cmp::min(MORSE_MAX_NUM, 255) as u8; // Tap dance entries
                     report.input_data[1] = core::cmp::min(COMBO_MAX_NUM, 255) as u8; // Combo entries
-                    // TODO: Support dynamic key override
-                    report.input_data[2] = 0; // Key override entries
+                    // Key overrides are stored as forks (see `key_override_to_fork`)
+                    report.input_data[2] = core::cmp::min(FORK_MAX_NUM, 255) as u8; // Key override entries
                     report.input_data[31] = 1 // Enable caps word
                 }
                 VialDynamic::DynamicVialMorseGet => {
@@ -365,12 +365,24 @@ pub(crate) async fn process_vial<'a>(
                     ctx.set_combo(combo_idx, config).await;
                 }
                 VialDynamic::DynamicVialKeyOverrideGet => {
-                    warn!("DynamicEntryOp - DynamicVialKeyOverrideGet -- to be implemented");
+                    debug!("DynamicEntryOp - DynamicVialKeyOverrideGet");
+                    let idx = report.output_data[3] as usize;
+                    let entry = ctx.with_forks(|forks| forks.get(idx).map(fork_to_key_override));
                     report.input_data.fill(0x00);
+                    if let Some(entry) = entry {
+                        report.input_data[0] = 0; // success
+                        report.input_data[1..1 + KEY_OVERRIDE_ENTRY_SIZE].copy_from_slice(&entry);
+                    } else {
+                        report.input_data[0] = 1; // index out of range
+                    }
                 }
                 VialDynamic::DynamicVialKeyOverrideSet => {
-                    warn!("DynamicEntryOp - DynamicVialKeyOverrideSet -- to be implemented");
-                    report.input_data.fill(0x00);
+                    debug!("DynamicEntryOp - DynamicVialKeyOverrideSet");
+                    let idx = report.output_data[3];
+                    let mut entry = [0u8; KEY_OVERRIDE_ENTRY_SIZE];
+                    entry.copy_from_slice(&report.output_data[4..4 + KEY_OVERRIDE_ENTRY_SIZE]);
+                    ctx.set_fork(idx, key_override_to_fork(&entry)).await;
+                    report.input_data[0] = 0; // success
                 }
                 VialDynamic::Unhandled => {
                     warn!("DynamicEntryOp - Unhandled -- subcommand not recognized");
@@ -452,4 +464,78 @@ mod tests {
             _ => panic!("Expected Combo"),
         }
     }
+}
+
+// ── Key overrides ↔ forks ────────────────────────────────────────────────
+//
+// Vial's key override entry (vial-qmk `vial_key_override_entry_t`), 10 bytes,
+// little endian:
+//   [0..2] trigger keycode   [2..4] replacement keycode   [4..6] layer mask
+//   [6] trigger mods   [7] negative mods   [8] suppressed mods   [9] options
+// Mods use the HID modifier bit order, the same as `ModifierCombination`.
+//
+// RMK has no key overrides of its own but has forks, which do the same thing,
+// so an entry is stored as a fork:
+//   trigger -> trigger, replacement -> positive_output, trigger itself ->
+//   negative_output, trigger mods -> match_any, negative mods -> match_none,
+//   trigger mods minus suppressed mods -> kept_modifiers.
+// What a fork can not express is dropped:
+//   - the layer mask: a fork works on every layer;
+//   - several trigger mods mean "any of them" for a fork, "all of them" for
+//     QMK (the same for one modifier, or left + right of one modifier);
+//   - the option bits other than "enabled": a fork decides when the trigger
+//     key goes down.
+// A disabled or empty entry clears the fork.
+
+const KEY_OVERRIDE_ENTRY_SIZE: usize = 10;
+/// `vial_ko_enabled`
+const KO_ENABLED: u8 = 1 << 7;
+/// `vial_ko_option_activation_trigger_down`: the only activation a fork has.
+const KO_ACTIVATION_TRIGGER_DOWN: u8 = 1 << 0;
+
+fn key_override_to_fork(entry: &[u8; KEY_OVERRIDE_ENTRY_SIZE]) -> rmk_types::fork::Fork {
+    use rmk_types::fork::{Fork, StateBits};
+    use rmk_types::modifier::ModifierCombination;
+
+    let trigger = from_via_keycode(LittleEndian::read_u16(&entry[0..2]));
+    let replacement = from_via_keycode(LittleEndian::read_u16(&entry[2..4]));
+    let trigger_mods = entry[6];
+    let negative_mods = entry[7];
+    let suppressed_mods = entry[8];
+    let options = entry[9];
+
+    if options & KO_ENABLED == 0 || trigger.is_empty() {
+        return Fork::empty();
+    }
+    let mods = |bits: u8| StateBits {
+        modifiers: ModifierCombination::from_bits(bits),
+        ..Default::default()
+    };
+    Fork::new(
+        trigger,
+        // With no trigger mods QMK always replaces; a fork only replaces when a
+        // listed modifier is down, so use the replacement on both branches.
+        if trigger_mods == 0 { replacement } else { trigger },
+        replacement,
+        mods(trigger_mods),
+        mods(negative_mods),
+        ModifierCombination::from_bits(trigger_mods & !suppressed_mods),
+        false,
+    )
+}
+
+fn fork_to_key_override(fork: &rmk_types::fork::Fork) -> [u8; KEY_OVERRIDE_ENTRY_SIZE] {
+    let mut entry = [0u8; KEY_OVERRIDE_ENTRY_SIZE];
+    if fork.trigger.is_empty() {
+        return entry;
+    }
+    let trigger_mods = fork.match_any.modifiers.into_bits();
+    LittleEndian::write_u16(&mut entry[0..2], to_via_keycode(fork.trigger));
+    LittleEndian::write_u16(&mut entry[2..4], to_via_keycode(fork.positive_output));
+    LittleEndian::write_u16(&mut entry[4..6], 0xFFFF); // every layer
+    entry[6] = trigger_mods;
+    entry[7] = fork.match_none.modifiers.into_bits();
+    entry[8] = trigger_mods & !fork.kept_modifiers.into_bits();
+    entry[9] = KO_ENABLED | KO_ACTIVATION_TRIGGER_DOWN;
+    entry
 }

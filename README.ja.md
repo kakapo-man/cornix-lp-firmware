@@ -64,6 +64,17 @@ Vial では、キー一覧の「User」に `LR Sleep`（2行で「LR / Sleep」�
 
 変わるのは、PC との接続と左右間の接続の電波です。PC や相手を探している間（つながる前）の電波は、いつも 8 dBm です。Vial では「User」に `TX Power` として表示されます。
 
+### キーオーバーライド（修飾キーを押しているときだけ別のキーにする）
+
+Vial の「Key Overrides」タブで、16件まで設定できます。たとえば Shift + `Backspace` で `Delete` を出すには、Enable にチェックし、Trigger に `Backspace`、Replacement に `Delete`、Trigger mods と Suppressed mods に `LShift` と `RShift` を選びます。設定はキーボードに保存されます。
+
+RMK の Fork という仕組みに置きかえて動かしているため、次の点が Vial の説明と違います。
+
+- Layers は効かず、どのレイヤーでも発動します。
+- Trigger mods に種類の違う修飾キー（Ctrl と Shift など）を選ぶと、全部ではなく、どれか1つを押せば発動します。Shift だけ（左右どちらでも）のように1種類なら同じです。
+- Options は効きません。元のキーを押した瞬間に、置きかえるかどうかを決めます。
+- Enable のチェックを外すと、その1件は消えます。
+
 ### 困ったとき
 
 | 症状 | 試すこと |
@@ -132,6 +143,7 @@ Cornix の左手側は、**1つの無線で「PC」と「右手側」の両方�
 | 中身の違う版を書き込んだら、保存済みの設定を初期化 | 古い設定が残って不具合が出るのを防ぐ | `vendor/rmk/rmk/build.rs`、`storage/mod.rs` |
 | 1時間入力がなければ、左右間の通信を省電力にする。時間はキーで なし / 60分 / 120分 に切り替えられる | 電池の消費を減らす。会議などで少し手を離しただけでは省電力に入らず、すぐ打ち始められるようにする | `vendor/rmk/rmk/src/power_setting.rs`、`keyboard.toml` の `split_central_sleep_timeout_seconds`（初期値） |
 | マウスホイールの上下を修正（[RMK #1384](https://github.com/rmk-rs/rmk/pull/1384)） | 逆方向にスクロールする不具合を直す | `vendor/rmk/rmk/src/keyboard/mouse.rs` |
+| Vial のキーオーバーライドに対応（RMK の Fork として保存） | RMK では未実装で、Vial から設定できなかった | `vendor/rmk/rmk/src/host/via/vial.rs`、`keyboard.toml` の `fork_max_num` |
 
 すべての差分は `git diff 522c745 -- vendor keyboard.toml src` で見られます。`522c745` は、もとのソースを取り込んだ時点のコミットです。
 
