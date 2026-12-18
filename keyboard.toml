@@ -34,6 +34,13 @@ cols = 7
 row_offset = 4
 col_offset = 0
 ble_addr = [0xCC, 0x11, 0x22, 0x33, 0x44, 0x66]
+# The right half has the same battery sense wiring as the left (see [ble]).
+# RMK does not fall back to [ble] for the peripheral, so it is repeated here.
+# The level is sent to the left half, which reports it to the host as a
+# second battery ("Right").
+battery_adc_pin = "P0_05"
+adc_divider_measured = 2000
+adc_divider_total = 2806
 
 [split.peripheral.matrix]
 row_pins = ["P1_09", "P0_28", "P0_03", "P1_10"]

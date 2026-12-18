@@ -22,8 +22,42 @@ pub(crate) struct BatteryService {
     pub(crate) level: u8,
 }
 
+/// Second battery service: the battery level of the split peripheral (right half).
+///
+/// Hosts that understand several battery services (e.g. Linux) show it as a
+/// separate battery; the user description tells which half it is.
+#[cfg(feature = "split")]
+#[gatt_service(uuid = service::BATTERY)]
+pub(crate) struct PeripheralBatteryService {
+    /// Battery Level of the peripheral
+    #[descriptor(uuid = descriptors::VALID_RANGE, read, value = [0, 100])]
+    #[descriptor(uuid = descriptors::CHARACTERISTIC_USER_DESCRIPTION, read, value = "Right")]
+    #[characteristic(uuid = characteristic::BATTERY_LEVEL, read, notify)]
+    pub(crate) level: u8,
+}
+
+/// Latest battery level received from the peripheral, `NO_LEVEL` until the first report.
+#[cfg(feature = "split")]
+static PERIPHERAL_BATTERY_LEVEL: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(NO_LEVEL);
+#[cfg(feature = "split")]
+const NO_LEVEL: u8 = u8::MAX;
+/// Signaled when `PERIPHERAL_BATTERY_LEVEL` changes.
+#[cfg(feature = "split")]
+static PERIPHERAL_BATTERY_CHANGED: embassy_sync::signal::Signal<crate::RawMutex, ()> =
+    embassy_sync::signal::Signal::new();
+
+/// Remember the peripheral's battery level; the host is notified only when it changes.
+#[cfg(feature = "split")]
+pub(crate) fn set_peripheral_battery_level(level: u8) {
+    if PERIPHERAL_BATTERY_LEVEL.swap(level, Ordering::AcqRel) != level {
+        PERIPHERAL_BATTERY_CHANGED.signal(());
+    }
+}
+
 pub(crate) struct BleBatteryServer<'stack, 'server, 'conn, P: PacketPool> {
     battery_level: Characteristic<u8>,
+    #[cfg(feature = "split")]
+    peripheral_battery_level: Characteristic<u8>,
     conn: &'conn GattConnection<'stack, 'server, P>,
     sub: Subscriber<
         'static,
@@ -39,6 +73,8 @@ impl<'stack, 'server, 'conn, P: PacketPool> BleBatteryServer<'stack, 'server, 'c
     pub(crate) fn new(server: &Server, conn: &'conn GattConnection<'stack, 'server, P>) -> Self {
         Self {
             battery_level: server.battery_service.level,
+            #[cfg(feature = "split")]
+            peripheral_battery_level: server.peripheral_battery_service.level,
             conn,
             sub: BatteryStatusEvent::subscriber(),
         }
@@ -49,6 +85,43 @@ impl<P: PacketPool> Runnable for BleBatteryServer<'_, '_, '_, P> {
     async fn run(&mut self) -> ! {
         // Wait 2 seconds, ensure that gatt server has been started
         Timer::after_secs(2).await;
+
+        #[cfg(feature = "split")]
+        {
+            let peripheral = Self::report_peripheral(self.peripheral_battery_level, self.conn);
+            let central = self.report_central();
+            match select(central, peripheral).await {
+                Either::First(never) | Either::Second(never) => never,
+            }
+        }
+        #[cfg(not(feature = "split"))]
+        self.report_central().await
+    }
+}
+
+impl<'stack, 'server, 'conn, P: PacketPool> BleBatteryServer<'stack, 'server, 'conn, P> {
+    /// Report the peripheral's battery level: once after connecting (if known),
+    /// then only when the level changes. The peripheral already sends its level
+    /// to the central, so this adds no radio work on the peripheral side.
+    #[cfg(feature = "split")]
+    async fn report_peripheral(
+        characteristic: Characteristic<u8>,
+        conn: &'conn GattConnection<'stack, 'server, P>,
+    ) -> ! {
+        let mut last_sent = NO_LEVEL;
+        loop {
+            let level = PERIPHERAL_BATTERY_LEVEL.load(Ordering::Acquire);
+            if level != NO_LEVEL && level != last_sent {
+                match characteristic.notify(conn, &level, true).await {
+                    Ok(()) => last_sent = level,
+                    Err(e) => error!("Failed to notify peripheral battery level: {:?}", e),
+                }
+            }
+            PERIPHERAL_BATTERY_CHANGED.wait().await;
+        }
+    }
+
+    async fn report_central(&mut self) -> ! {
 
         // First report after connected.
         //
@@ -93,9 +166,6 @@ impl<P: PacketPool> Runnable for BleBatteryServer<'_, '_, '_, P> {
             }
         }
     }
-}
-
-impl<P: PacketPool> BleBatteryServer<'_, '_, '_, P> {
     /// Wait until the battery status is available.
     /// To avoid unexpected wakeup, before reporting battery level, all conditions should be satistied:
     ///

@@ -77,6 +77,14 @@ Vial では、キー一覧の「User」に `LR Sleep`（2行で「LR / Sleep」�
 - **起こすときは、左右それぞれのどれかのキーを1回押してください。** 押した側だけが目を覚まし、1〜3秒ほどで PC と左右にまたつながります。起こすために押したキーは入力されません。
 - USB をつないでいる間は眠りません。
 
+### 右手の電池残量
+
+右手も自分の電池残量を測り、左手を通して PC に知らせます。PC には電池が2つ（左手と、`Right` という名前の右手）あるように見えます。
+
+- 右手の残量を PC に送るのは、残量が変わったときだけです。右手が送る量は増えず、左手もいつもの通信にのせて送るだけなので、電池の減りはほとんど変わりません。
+- 2つめの電池を表示するかどうかは、PC 側しだいです。Windows の設定画面は1つ（左手）しか出さないことがあります。
+- 右手の LED も、電池が少ないときの警告と満充電の表示をするようになります（今までは右手が残量を測っていなかったため、出ませんでした）。
+
 ### キーオーバーライド（修飾キーを押しているときだけ別のキーにする）
 
 Vial の「Key Overrides」タブで、16件まで設定できます。たとえば Shift + `Backspace` で `Delete` を出すには、Enable にチェックし、Trigger に `Backspace`、Replacement に `Delete`、Trigger mods と Suppressed mods に `LShift` と `RShift` を選びます。設定はキーボードに保存されます。
@@ -157,6 +165,7 @@ Cornix の左手側は、**1つの無線で「PC」と「右手側」の両方�
 | 1時間入力がなければ、左右間の通信を省電力にする。時間はキーで なし / 60分 / 120分 に切り替えられる | 電池の消費を減らす。会議などで少し手を離しただけでは省電力に入らず、すぐ打ち始められるようにする | `vendor/rmk/rmk/src/power_setting.rs`、`keyboard.toml` の `split_central_sleep_timeout_seconds`（初期値） |
 | マウスホイールの上下を修正（[RMK #1384](https://github.com/rmk-rs/rmk/pull/1384)） | 逆方向にスクロールする不具合を直す | `vendor/rmk/rmk/src/keyboard/mouse.rs` |
 | 決めた時間入力がなければディープスリープ（System OFF）に入り、キーで起きる。時間はキーで なし / 2時間 / 4時間 | 放置中の電池の消費をほぼなくす | `src/deep_sleep.rs`、`vendor/rmk/rmk/src/power_setting.rs` |
+| 右手も電池残量を測り、左手が PC に2つめの電池（`Right`）として知らせる。残量が変わったときだけ送る | 右手の電池切れに前もって気づけるようにする | `keyboard.toml` の `[[split.peripheral]]`、`vendor/rmk/rmk/src/ble/battery_service.rs` |
 | Vial のキーオーバーライドに対応（RMK の Fork として保存） | RMK では未実装で、Vial から設定できなかった | `vendor/rmk/rmk/src/host/via/vial.rs`、`keyboard.toml` の `fork_max_num` |
 
 すべての差分は `git diff 522c745 -- vendor keyboard.toml src` で見られます。`522c745` は、もとのソースを取り込んだ時点のコミットです。

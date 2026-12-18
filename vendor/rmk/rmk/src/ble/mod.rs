@@ -287,6 +287,12 @@ async fn gatt_events_task(
     #[cfg(feature = "host")] vial_activity: &VialActivity,
 ) -> Result<(), Error> {
     let level = server.battery_service.level;
+    #[cfg(feature = "split")]
+    let peripheral_level = server.peripheral_battery_service.level;
+    #[cfg(feature = "split")]
+    let peripheral_level_cccd = peripheral_level.cccd_handle;
+    #[cfg(not(feature = "split"))]
+    let peripheral_level_cccd: Option<u16> = None;
     let output_keyboard = server.hid_service.output_keyboard;
     let hid_control_point = server.hid_service.hid_control_point;
     let input_keyboard = server.hid_service.input_keyboard;
@@ -394,6 +400,7 @@ async fn gatt_events_task(
                             || event.handle() == media.cccd_handle.expect("No CCCD for media report")
                             || event.handle() == system_control.cccd_handle.expect("No CCCD for system report")
                             || event.handle() == level.cccd_handle.expect("No CCCD for battery level")
+                            || peripheral_level_cccd == Some(event.handle())
                         {
                             cccd_updated = true;
                         } else if event.handle() == hid_control_point.handle

@@ -202,6 +202,12 @@ impl<const ROW: usize, const COL: usize, const ROW_OFFSET: usize, const COL_OFFS
             #[cfg(feature = "_ble")]
             SplitMessage::BatteryStatus(state) => {
                 use crate::event::PeripheralBatteryEvent;
+                // Also tell the host (as a second battery level) when it changes.
+                if self.id == 0
+                    && let rmk_types::battery::BatteryStatus::Available { level: Some(level), .. } = state.0
+                {
+                    crate::ble::battery_service::set_peripheral_battery_level(level);
+                }
                 publish_event(PeripheralBatteryEvent { id: self.id, state })
             }
             _ => warn!("{:?} should not come from peripheral", split_message),

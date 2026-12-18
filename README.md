@@ -32,6 +32,8 @@ After `LR Sleep`, the left LED of the left half blinks purple: 1 = never, 2 = 60
 
 After that long without key input, each half powers off almost completely (deep sleep, Bluetooth included); the left half takes the right half with it. The LED blinks yellow when you change it: 1 = never, 2 = 2 h (default), 3 = 4 h. Press any key on each half to wake it; that key is not typed, and reconnecting takes 1 to 3 seconds. A half does not sleep while on USB power.
 
+The right half now measures its own battery. The left half reports it to the PC as a second battery named `Right`, only when the level changes, so battery life is practically unaffected. Whether the PC shows a second battery depends on the PC; Windows Settings may show only one (the left half). The right half's LED now also shows the low-battery warning and the fully-charged pulse.
+
 Key overrides can be set in Vial's Key Overrides tab (16 slots). They are stored as RMK forks, so the layer mask and the options are ignored, several kinds of trigger modifier mean "any of them" rather than "all of them", and unticking Enable deletes the entry.
 
 Clear a host's pairing before using its slot with another PC. To unlock Vial, use the two ends of the left half's top row (`Tab` and `T` by default).
