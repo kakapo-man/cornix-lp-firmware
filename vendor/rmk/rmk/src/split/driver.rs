@@ -82,6 +82,8 @@ impl<const ROW: usize, const COL: usize, const ROW_OFFSET: usize, const COL_OFFS
         let mut connection_sub = crate::event::ConnectionStatusChangeEvent::subscriber();
         #[cfg(feature = "_ble")]
         let mut clear_peer_sub = crate::event::ClearPeerEvent::subscriber();
+        #[cfg(feature = "_ble")]
+        let mut power_setting_sub = crate::event::PowerSettingChangedEvent::subscriber();
 
         #[cfg(feature = "display")]
         let mut wpm_sub = crate::event::WpmUpdateEvent::subscriber();
@@ -96,6 +98,16 @@ impl<const ROW: usize, const COL: usize, const ROW_OFFSET: usize, const COL_OFFS
             .send(&SplitMessage::ConnectionStatus(
                 crate::state::current_connection_status(),
             ))
+            .await
+            .is_err()
+        {
+            return;
+        }
+        // The peripheral applies the transmit power too. Send it on every
+        // connect, so a change made while the halves were apart still arrives.
+        #[cfg(feature = "_ble")]
+        if self
+            .send(&SplitMessage::TxPower(crate::power_setting::tx_power_index()))
             .await
             .is_err()
         {
@@ -123,6 +135,14 @@ impl<const ROW: usize, const COL: usize, const ROW_OFFSET: usize, const COL_OFFS
                         }
                         SplitMessage::ClearPeer
                     },
+                    with_feature("_ble"): index = async {
+                        loop {
+                            let e = power_setting_sub.next_event().await;
+                            if e.kind == crate::event::PowerSettingKind::TxPower {
+                                break e.index;
+                            }
+                        }
+                    }.fuse() => SplitMessage::TxPower(index),
                     with_feature("display"): e = wpm_sub.next_event().fuse() => SplitMessage::Wpm(e.0),
                     with_feature("display"): e = modifier_sub.next_event().fuse() => SplitMessage::Modifier(e.modifier.into_bits()),
                     with_feature("display"): e = sleep_sub.next_event().fuse() => SplitMessage::SleepState(e.0),

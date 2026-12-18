@@ -183,6 +183,12 @@ where
                             disconnect_host(&conn).await;
                             continue;
                         }
+                        // Give the PC link the transmit power chosen with the TX Power key.
+                        #[cfg(feature = "split")]
+                        crate::power_setting::tx_power_connected(
+                            crate::power_setting::Link::Host,
+                            conn.raw().handle().raw(),
+                        );
                         let profile = crate::state::current_profile();
                         if let Either::Second(_) = select(
                             run_ble_keyboard(

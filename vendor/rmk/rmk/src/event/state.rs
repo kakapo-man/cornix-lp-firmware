@@ -65,12 +65,14 @@ impl_payload_wrapper!(SleepStateEvent, bool);
 pub enum PowerSettingKind {
     /// Split-link sleep timeout (see `power_setting::SPLIT_SLEEP_CHOICES_SECS`).
     SplitSleep,
+    /// Transmit power (see `power_setting::TX_POWER_CHOICES_DBM`).
+    TxPower,
 }
 
 /// A power setting was changed with its key. `index` is the position of the
 /// new choice in that setting's list, so an indicator can show it (for
 /// example as `index + 1` blinks).
-#[event(channel_size = 2, pubs = 1, subs = 2)]
+#[event(channel_size = 2, pubs = 1, subs = 3)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct PowerSettingChangedEvent {

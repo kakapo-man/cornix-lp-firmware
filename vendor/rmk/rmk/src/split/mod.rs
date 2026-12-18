@@ -54,4 +54,8 @@ pub(crate) enum SplitMessage {
     /// Battery status, from peripheral to central
     #[cfg(feature = "_ble")]
     BatteryStatus(BatteryStatusEvent),
+    /// Transmit power choice (index into `power_setting::TX_POWER_CHOICES_DBM`),
+    /// from central to peripheral on connect and on every change
+    #[cfg(feature = "_ble")]
+    TxPower(u8),
 }

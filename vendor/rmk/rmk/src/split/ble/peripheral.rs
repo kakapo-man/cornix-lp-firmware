@@ -142,6 +142,10 @@ pub async fn initialize_nrf_ble_split_peripheral_and_run<'b, 's: 'b, C: Controll
     let mut peripheral = stack.peripheral();
     let runner = stack.runner();
 
+    // Saved power settings (transmit power), before the link to the central starts.
+    #[cfg(feature = "storage")]
+    crate::power_setting::load_from_storage().await;
+
     // First, read central address from storage
     let mut central_addr = crate::storage::read_peer_address(0)
         .await
@@ -156,6 +160,11 @@ pub async fn initialize_nrf_ble_split_peripheral_and_run<'b, 's: 'b, C: Controll
             match split_peripheral_advertise(id, central_addr, &mut peripheral, &server).await {
                 Ok(conn) => {
                     info!("Connected to the central");
+                    // Give the split link the transmit power chosen with the TX Power key.
+                    crate::power_setting::tx_power_connected(
+                        crate::power_setting::Link::Split,
+                        conn.raw().handle().raw(),
+                    );
                     publish_event(CentralConnectedEvent { connected: true });
                     let mut peripheral = SplitPeripheral::new(BleSplitPeripheralDriver::new(&server, &conn));
                     let new_addr = conn.raw().peer_address().addr.into_inner();

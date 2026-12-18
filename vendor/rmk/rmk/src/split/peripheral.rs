@@ -121,6 +121,14 @@ impl<S: SplitWriter + SplitReader> SplitPeripheral<S> {
                             // Publish Layer event
                             publish_event(LayerChangeEvent::new(layer));
                         }
+                        // The central sends the transmit power on every connect;
+                        // only a new value is saved, applied and shown on the LEDs.
+                        #[cfg(feature = "_ble")]
+                        SplitMessage::TxPower(index) => {
+                            if index != crate::power_setting::tx_power_index() {
+                                crate::power_setting::set_tx_power_index(index).await;
+                            }
+                        }
                         #[cfg(feature = "display")]
                         SplitMessage::Wpm(wpm) => {
                             publish_event(WpmUpdateEvent::new(wpm));

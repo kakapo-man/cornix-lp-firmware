@@ -133,6 +133,7 @@ const RED: Grb = Grb { g: 0, r: LEVEL, b: 0 };
 const GREEN: Grb = Grb { g: LEVEL, r: 0, b: 0 };
 const BLUE: Grb = Grb { g: 0, r: 0, b: LEVEL };
 const PURPLE: Grb = Grb { g: 0, r: LEVEL, b: LEVEL };
+const CYAN: Grb = Grb { g: LEVEL, r: 0, b: LEVEL };
 
 /// Status indicator processor.
 ///
@@ -424,10 +425,12 @@ impl Ws2812Indicator {
 
     /// A power setting was changed with its key: blink `index + 1` times.
     /// Split-link sleep timeout: purple, 1 = 30 min, 2 = 60 min, 3 = 120 min,
-    /// 4 = never.
+    /// 4 = never. Transmit power: cyan, 1 = 2 dBm, 2 = 4 dBm, 3 = 6 dBm,
+    /// 4 = 8 dBm (the right half blinks too once it has received the value).
     async fn on_power_setting_changed_event(&mut self, event: PowerSettingChangedEvent) {
         self.notice_color = match event.kind {
             PowerSettingKind::SplitSleep => PURPLE,
+            PowerSettingKind::TxPower => CYAN,
         };
         self.notice_blinks = event.index + 1;
         self.notice_frame = Some(0);

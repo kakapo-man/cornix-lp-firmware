@@ -49,6 +49,11 @@
             "name": "LR_SLEEP",
             "title": "Left-right link power saving after: 30 min / 60 min / 120 min / never (press to cycle)",
             "shortName": "LR\nSleep"
+        },
+        {
+            "name": "TX_POWER",
+            "title": "Radio transmit power of both halves: 2 / 4 / 6 / 8 dBm (press to cycle)",
+            "shortName": "TX\nPower"
         }
     ],
     "layouts": {

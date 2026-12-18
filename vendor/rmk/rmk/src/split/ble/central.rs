@@ -282,6 +282,9 @@ async fn run_central_manager_task<
 ) -> Result<(), BleHostError<C::Error>> {
     let client = GattClient::<C, P, 10>::new(stack, conn).await?;
 
+    // Give the split link the transmit power chosen with the TX Power key.
+    crate::power_setting::tx_power_connected(crate::power_setting::Link::Split, conn.handle().raw());
+
     // Use 2M Phy
     update_ble_phy(stack, conn).await;
 

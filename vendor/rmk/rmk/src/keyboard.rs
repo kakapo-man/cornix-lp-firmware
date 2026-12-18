@@ -1684,6 +1684,10 @@ impl<'a> Keyboard<'a> {
                     // (+4 is Clear Peer, handled on press above.)
                     #[cfg(feature = "split")]
                     crate::power_setting::cycle_split_sleep().await;
+                } else if id == NUM_BLE_PROFILE as u8 + 6 {
+                    // Cycle the transmit power of both halves: 2 -> 4 -> 6 -> 8 dBm.
+                    #[cfg(feature = "split")]
+                    crate::power_setting::cycle_tx_power().await;
                 }
             }
         }
