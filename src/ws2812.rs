@@ -14,6 +14,9 @@
 //!   * pixel 0 — "inner": battery / charging / peer-loss notifications
 //!   * pixel 1 — "outer": Bluetooth profile (central) or peer link (peripheral)
 //!
+//! When a power setting is changed with its key, both pixels briefly blink
+//! instead, `index + 1` times, to show the new choice (see [`NOTICE_PERIOD`]).
+//!
 //! The indicator is an RMK [`PollingProcessor`]: the `#[processor]` macro wires
 //! it up to the device-state event channels, caches the latest values in the
 //! `on_*_event` handlers, and calls [`Ws2812Indicator::poll`] to repaint both
@@ -31,7 +34,7 @@ use embassy_nrf::pwm::{SequenceConfig, SequencePwm, SingleSequenceMode, SingleSe
 use embassy_time::{Duration, Instant, Timer, with_deadline};
 use rmk::event::{
     BatteryStatusEvent, CentralConnectedEvent, ChargingStateEvent, ConnectionStatusChangeEvent,
-    LedIndicatorEvent, PeripheralConnectedEvent,
+    LedIndicatorEvent, PeripheralConnectedEvent, PowerSettingChangedEvent, PowerSettingKind,
 };
 use rmk::macros::processor;
 use rmk::event::EventSubscriber;
@@ -68,6 +71,11 @@ const BLINK_MAX_CYCLES: u32 = 10;
 const CONNECT_SHOW_FRAMES: u32 = 75; // ~2.5 s host-connect pulse (central outer)
 const PEER_SHOW_FRAMES: u32 = 90; // ~3 s peer-link-up pulse
 const FULL_SHOW_FRAMES: u32 = 90; // ~3 s fully-charged green
+
+/// Power-setting notice: one blink per `NOTICE_PERIOD` frames (~0.4 s), lit
+/// for the first `NOTICE_ON` of them.
+const NOTICE_PERIOD: u32 = 12;
+const NOTICE_ON: u32 = 6;
 
 /// Dim steady level, and the breathing peak.
 const LEVEL: u8 = 0x10;
@@ -124,6 +132,7 @@ const OFF: Grb = Grb { g: 0, r: 0, b: 0 };
 const RED: Grb = Grb { g: 0, r: LEVEL, b: 0 };
 const GREEN: Grb = Grb { g: LEVEL, r: 0, b: 0 };
 const BLUE: Grb = Grb { g: 0, r: 0, b: LEVEL };
+const PURPLE: Grb = Grb { g: 0, r: LEVEL, b: LEVEL };
 
 /// Status indicator processor.
 ///
@@ -141,6 +150,7 @@ const BLUE: Grb = Grb { g: 0, r: 0, b: LEVEL };
         CentralConnectedEvent,
         ConnectionStatusChangeEvent,
         LedIndicatorEvent,
+        PowerSettingChangedEvent,
     ]
 )]
 pub struct Ws2812Indicator {
@@ -157,6 +167,12 @@ pub struct Ws2812Indicator {
     ble_connected: bool,
     ble_advertising: bool,
     peer_connected: bool,
+
+    // Power-setting notice: colour, blink count, and frames since it started
+    // (`None` when no notice is showing).
+    notice_color: Grb,
+    notice_blinks: u8,
+    notice_frame: Option<u32>,
 
     // Animation bookkeeping.
     frame: u32,
@@ -179,6 +195,9 @@ impl Ws2812Indicator {
             ble_connected: false,
             ble_advertising: false,
             peer_connected: false,
+            notice_color: OFF,
+            notice_blinks: 0,
+            notice_frame: None,
             frame: 0,
             rail_on: false,
             last: None,
@@ -403,6 +422,27 @@ impl Ws2812Indicator {
         }
     }
 
+    /// A power setting was changed with its key: blink `index + 1` times.
+    /// Split-link sleep timeout: purple, 1 = 30 min, 2 = 60 min, 3 = 120 min,
+    /// 4 = never.
+    async fn on_power_setting_changed_event(&mut self, event: PowerSettingChangedEvent) {
+        self.notice_color = match event.kind {
+            PowerSettingKind::SplitSleep => PURPLE,
+        };
+        self.notice_blinks = event.index + 1;
+        self.notice_frame = Some(0);
+    }
+
+    /// Colour of both pixels while a power-setting notice is showing, or `None`
+    /// once it has run out.
+    fn notice_colors(&self) -> Option<Grb> {
+        let frame = self.notice_frame?;
+        if frame >= self.notice_blinks as u32 * NOTICE_PERIOD {
+            return None;
+        }
+        Some(if frame % NOTICE_PERIOD < NOTICE_ON { self.notice_color } else { OFF })
+    }
+
     /// True once the strip is dark and stays dark until the next event: not
     /// charging, no low-battery warning, and every one-shot pulse / capped blink
     /// (the longest is `BLINK_MAX_CYCLES × BLINK_PERIOD` frames) has run out.
@@ -410,6 +450,7 @@ impl Ws2812Indicator {
         !self.charging
             && !self.battery.is_some_and(|b| b <= BATTERY_LOW)
             && self.frame >= BLINK_MAX_CYCLES * BLINK_PERIOD
+            && self.notice_frame.is_none()
             && self.last == Some((OFF, OFF))
     }
 
@@ -429,10 +470,18 @@ impl Ws2812Indicator {
         // animation on an actual edge, so re-reading every tick is jitter-free.
         let usb_present = embassy_nrf::pac::POWER.usbregstatus().read().vbusdetect();
         self.set_charging(usb_present);
-        let inner = self.inner_color();
-        let outer = self.outer_color();
+        let (inner, outer) = match self.notice_colors() {
+            Some(c) => (c, c),
+            None => {
+                self.notice_frame = None;
+                (self.inner_color(), self.outer_color())
+            }
+        };
         self.render(inner, outer).await;
         self.frame = self.frame.wrapping_add(1);
+        if let Some(f) = self.notice_frame.as_mut() {
+            *f += 1;
+        }
     }
 }
 

@@ -145,6 +145,9 @@ where
         // Load the bonded devices from storage
         #[cfg(feature = "storage")]
         self.profile_manager.load_bonded_devices().await;
+        // Saved power settings (split-link sleep timeout), before the split link starts.
+        #[cfg(all(feature = "storage", feature = "split"))]
+        crate::power_setting::load_from_storage().await;
         self.profile_manager.update_stack_bonds();
 
         // Copy the &Stack reference so it doesn't tie a borrow to &mut self.

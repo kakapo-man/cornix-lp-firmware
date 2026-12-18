@@ -44,6 +44,11 @@
             "name": "CLR_PEER",
             "title": "Forget the bonded split peer",
             "shortName": "Clear\nPeer"
+        },
+        {
+            "name": "SLEEP_TIME",
+            "title": "Split link power saving after: 30 min / 60 min / 120 min / never (press to cycle)",
+            "shortName": "Sleep\nTime"
         }
     ],
     "layouts": {

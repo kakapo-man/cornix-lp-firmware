@@ -21,6 +21,8 @@ use {
 
 #[cfg(feature = "_ble")]
 use crate::ble::profile::ProfileInfo;
+#[cfg(feature = "_ble")]
+use crate::event::PowerSettingKind;
 use crate::channel::FLASH_CHANNEL;
 use crate::config::{self, StorageConfig};
 #[cfg(all(feature = "_ble", feature = "split"))]
@@ -47,6 +49,8 @@ static PEER_ADDRESS_RESPONSE: Signal<crate::RawMutex, Option<PeerAddress>> = Sig
 static CONNECTION_TYPE_RESPONSE: Signal<crate::RawMutex, Option<ConnectionType>> = Signal::new();
 #[cfg(feature = "_ble")]
 static ACTIVE_BLE_PROFILE_RESPONSE: Signal<crate::RawMutex, Option<u8>> = Signal::new();
+#[cfg(feature = "_ble")]
+static POWER_SETTING_RESPONSE: Signal<crate::RawMutex, Option<u8>> = Signal::new();
 
 #[cfg(feature = "_ble")]
 async fn request_read<T: Send>(msg: FlashOperationMessage, response: &Signal<crate::RawMutex, T>) -> T {
@@ -77,6 +81,22 @@ pub(crate) async fn read_active_ble_profile() -> Option<u8> {
         &ACTIVE_BLE_PROFILE_RESPONSE,
     )
     .await
+}
+
+/// Read the saved choice index of a runtime power setting (see `power_setting`).
+#[cfg(feature = "_ble")]
+pub(crate) async fn read_power_setting(kind: PowerSettingKind) -> Option<u8> {
+    request_read(FlashOperationMessage::ReadPowerSetting(kind), &POWER_SETTING_RESPONSE).await
+}
+
+/// Queue the choice index of a runtime power setting to be saved. Does not wait
+/// for the write: it is called from key processing, which must not stall on a
+/// flash erase.
+#[cfg(feature = "_ble")]
+pub(crate) async fn write_power_setting(kind: PowerSettingKind, index: u8) {
+    FLASH_CHANNEL
+        .send(FlashOperationMessage::PowerSetting { kind, index })
+        .await;
 }
 
 /// Send a peer address to be persisted; wait for the storage task to finish.
@@ -169,6 +189,12 @@ pub(crate) enum FlashOperationMessage {
     #[cfg(feature = "_ble")]
     // Read the persisted active BLE profile number; storage task replies via `ACTIVE_BLE_PROFILE_RESPONSE`.
     ReadActiveBleProfile,
+    #[cfg(feature = "_ble")]
+    // Choice index of a runtime power setting to be saved
+    PowerSetting { kind: PowerSettingKind, index: u8 },
+    #[cfg(feature = "_ble")]
+    // Read a runtime power setting; storage task replies via `POWER_SETTING_RESPONSE`.
+    ReadPowerSetting(PowerSettingKind),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -203,6 +229,8 @@ pub(crate) enum StorageKey {
     ActiveBleProfile,
     #[cfg(feature = "_ble")]
     BondInfo(u8),
+    #[cfg(feature = "_ble")]
+    PowerSetting(PowerSettingKind),
 }
 
 impl StorageKey {
@@ -284,6 +312,8 @@ pub(crate) enum StorageData {
     BondInfo(ProfileInfo),
     #[cfg(feature = "_ble")]
     ActiveBleProfile(u8),
+    #[cfg(feature = "_ble")]
+    PowerSetting(u8),
 }
 
 impl<'a> PostcardValue<'a> for StorageData {}
@@ -712,6 +742,20 @@ impl<F: AsyncNorFlash, const ROW: usize, const COL: usize, const NUM_LAYER: usiz
                     };
                     ACTIVE_BLE_PROFILE_RESPONSE.signal(resp);
                     continue;
+                }
+                #[cfg(feature = "_ble")]
+                FlashOperationMessage::ReadPowerSetting(kind) => {
+                    let resp = match self.fetch_data(StorageKey::PowerSetting(kind)).await {
+                        Some(StorageData::PowerSetting(v)) => Some(v),
+                        _ => None,
+                    };
+                    POWER_SETTING_RESPONSE.signal(resp);
+                    continue;
+                }
+                #[cfg(feature = "_ble")]
+                FlashOperationMessage::PowerSetting { kind, index } => {
+                    self.store_data(StorageKey::PowerSetting(kind), &StorageData::PowerSetting(index))
+                        .await
                 }
 
                 FlashOperationMessage::LayoutOptions(layout_option) => {

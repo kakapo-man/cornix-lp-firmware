@@ -58,3 +58,22 @@ impl SleepStateEvent {
 }
 
 impl_payload_wrapper!(SleepStateEvent, bool);
+
+/// Which runtime power setting a [`PowerSettingChangedEvent`] refers to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum PowerSettingKind {
+    /// Split-link sleep timeout (see `power_setting::SPLIT_SLEEP_CHOICES_SECS`).
+    SplitSleep,
+}
+
+/// A power setting was changed with its key. `index` is the position of the
+/// new choice in that setting's list, so an indicator can show it (for
+/// example as `index + 1` blinks).
+#[event(channel_size = 2, pubs = 1, subs = 2)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct PowerSettingChangedEvent {
+    pub kind: PowerSettingKind,
+    pub index: u8,
+}

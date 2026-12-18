@@ -83,6 +83,8 @@ pub mod layout_macro;
 pub mod light;
 pub mod matrix;
 pub mod processor;
+#[cfg(all(feature = "split", feature = "_ble"))]
+pub mod power_setting;
 #[cfg(feature = "split")]
 pub mod split;
 pub mod state;

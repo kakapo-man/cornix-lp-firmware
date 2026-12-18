@@ -10,7 +10,7 @@ use embassy_time::{Duration, Timer, with_timeout};
 use heapless::VecView;
 use trouble_host::prelude::*;
 
-use crate::SPLIT_CENTRAL_SLEEP_TIMEOUT_SECONDS;
+use crate::power_setting::split_sleep_timeout_secs;
 use crate::ble::{SLEEPING_STATE, update_ble_phy, update_conn_params};
 use crate::channel::FLASH_CHANNEL;
 use crate::event::{PeripheralConnectedEvent, SleepStateEvent, publish_event};
@@ -470,27 +470,27 @@ async fn sleep_manager_task<
     stack: &'b Stack<'s, C, P>,
     conn: &Connection<'b, P>,
 ) -> Result<(), BleHostError<C::Error>> {
-    // Skip sleep management if timeout is 0 (disabled)
-    if SPLIT_CENTRAL_SLEEP_TIMEOUT_SECONDS == 0 {
-        info!("Sleep management disabled (timeout = 0)");
-        core::future::pending::<()>().await;
-        return Ok(());
-    }
-
     info!(
         "Sleep manager started with {}s timeout",
-        SPLIT_CENTRAL_SLEEP_TIMEOUT_SECONDS
+        split_sleep_timeout_secs()
     );
 
     loop {
         if !SLEEPING_STATE.load(Ordering::Acquire) {
+            // The timeout can be changed with a key at runtime, so read it on
+            // every round; changing it signals activity, which restarts the
+            // wait. 0 = no idle timeout: only a host suspend puts the link to
+            // sleep.
+            let timeout_secs = split_sleep_timeout_secs();
+            let idle_timeout = async {
+                if timeout_secs == 0 {
+                    core::future::pending::<()>().await
+                } else {
+                    Timer::after_secs(timeout_secs.into()).await
+                }
+            };
             // Wait for timeout or activity (false signal means activity/wakeup)
-            match select(
-                Timer::after_secs(SPLIT_CENTRAL_SLEEP_TIMEOUT_SECONDS.into()),
-                CENTRAL_SLEEP.wait(),
-            )
-            .await
-            {
+            match select(idle_timeout, CENTRAL_SLEEP.wait()).await {
                 Either::First(_) => {
                     // Timeout: enter sleep mode
                 }
