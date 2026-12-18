@@ -46,9 +46,9 @@
             "shortName": "Clear\nPeer"
         },
         {
-            "name": "SLEEP_TIME",
-            "title": "Split link power saving after: 30 min / 60 min / 120 min / never (press to cycle)",
-            "shortName": "Sleep\nTime"
+            "name": "LR_SLEEP",
+            "title": "Left-right link power saving after: 30 min / 60 min / 120 min / never (press to cycle)",
+            "shortName": "LR\nSleep"
         }
     ],
     "layouts": {

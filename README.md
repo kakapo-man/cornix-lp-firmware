@@ -24,9 +24,9 @@ Unofficial firmware for the **Cornix LP** split keyboard. It aims to reduce two 
 | Switch to Bluetooth host 1 / 2 / 3 | Hold `MO(2)` or `MO(3)`, press the leftmost key in row 2 / 3 / 4 |
 | Clear the current host's pairing | Hold `MO(3)`, press `B` |
 | Clear the pairing between the halves | Hold `MO(3)`, hold `Q` for 5 seconds |
-| Change how long the halves wait before power saving: 30 min → 60 min → 120 min → never (`Sleep Time`) | Hold `MO(3)`, press `W` |
+| Change how long the halves wait before power saving: 30 min → 60 min → 120 min → never (`LR Sleep`) | Hold `MO(3)`, press `W` |
 
-After `Sleep Time`, the left half's LEDs blink purple: 1 = 30 min, 2 = 60 min, 3 = 120 min, 4 = never. The setting is kept when the power is off, and goes back to 60 min when new firmware is flashed. In Vial, the key is listed under User.
+After `LR Sleep`, the left half's LEDs blink purple: 1 = 30 min, 2 = 60 min, 3 = 120 min, 4 = never. The setting is kept when the power is off, and goes back to 60 min when new firmware is flashed. In Vial, the key is listed under User.
 
 Clear a host's pairing before using its slot with another PC. To unlock Vial, use the two ends of the left half's top row (`Tab` and `T` by default).
 
