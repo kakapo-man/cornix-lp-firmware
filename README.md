@@ -27,10 +27,13 @@ Unofficial firmware for the **Cornix LP** split keyboard. It aims to reduce two 
 | Change how long the halves wait before power saving: never → 60 min → 120 min (`LR Sleep`) | Hold `MO(3)`, press `W` |
 | Change the transmit power of both halves: 0 → 2 → 4 → 6 → 8 dBm (`TX Power`) | Hold `MO(3)`, press `E` |
 | Change the deep sleep timeout: never → 2 h → 4 h (`Deep Sleep`) | Hold `MO(3)`, press `R` |
+| Show the battery level of both halves (`Battery`) | Hold `MO(3)`, press `T` |
 
 After `LR Sleep`, the left LED of the left half blinks purple: 1 = never, 2 = 60 min, 3 = 120 min. After `TX Power`, the same LED blinks cyan: 1 = 0 dBm, 2 = 2 dBm, 3 = 4 dBm, 4 = 6 dBm, 5 = 8 dBm. The value is also sent to the right half (its LEDs stay dark), or when the halves reconnect. It applies to the PC link and the link between the halves; searching before a connection always uses 8 dBm. Both settings are kept when the power is off and go back to their defaults (60 min, 8 dBm) when new firmware is flashed. In Vial, the keys are listed under User.
 
 After that long without key input, each half powers off almost completely (deep sleep, Bluetooth included); the left half takes the right half with it. The LED blinks yellow when you change it: 1 = never, 2 = 2 h (default), 3 = 4 h. Press any key on each half to wake it; that key is not typed, and reconnecting takes 1 to 3 seconds. A half does not sleep while on USB power.
+
+`Battery` shows the levels on the left half: first the left LED blinks for the left half, then the right LED for the right half. One blink per 20 % (1 = 0-20 %, 5 = 81-100 %); green above 60 %, yellow 21-60 %, red 20 % or less. One white blink means the level is not known yet (for example, the right half is not linked).
 
 The right half now measures its own battery. The left half reports it to the PC as a second battery named `Right`, only when the level changes, so battery life is practically unaffected. Whether the PC shows a second battery depends on the PC; Windows Settings may show only one (the left half). The right half's LED now also shows the low-battery warning and the fully-charged pulse.
 

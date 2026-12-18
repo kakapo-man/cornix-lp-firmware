@@ -18,6 +18,10 @@
 //! (its left LED) briefly blinks instead, `index + 1` times, to show the new
 //! choice (see [`NOTICE_PERIOD`]). The right half does not show it.
 //!
+//! The Battery key shows both halves' battery levels on the left half: first
+//! the left half's on the outer (left) LED, then the right half's on the inner
+//! (right) LED, one blink per 20 % (see [`battery_check_blinks`]).
+//!
 //! The indicator is an RMK [`PollingProcessor`]: the `#[processor]` macro wires
 //! it up to the device-state event channels, caches the latest values in the
 //! `on_*_event` handlers, and calls [`Ws2812Indicator::poll`] to repaint both
@@ -34,7 +38,7 @@ use embassy_nrf::gpio::Output;
 use embassy_nrf::pwm::{SequenceConfig, SequencePwm, SingleSequenceMode, SingleSequencer};
 use embassy_time::{Duration, Instant, Timer, with_deadline};
 use rmk::event::{
-    BatteryStatusEvent, CentralConnectedEvent, ChargingStateEvent, ConnectionStatusChangeEvent,
+    BatteryCheckEvent, BatteryStatusEvent, CentralConnectedEvent, ChargingStateEvent, ConnectionStatusChangeEvent,
     LedIndicatorEvent, PeripheralConnectedEvent, PowerSettingChangedEvent, PowerSettingKind,
 };
 use rmk::macros::processor;
@@ -136,6 +140,28 @@ const BLUE: Grb = Grb { g: 0, r: 0, b: LEVEL };
 const PURPLE: Grb = Grb { g: 0, r: LEVEL, b: LEVEL };
 const CYAN: Grb = Grb { g: LEVEL, r: 0, b: LEVEL };
 const YELLOW: Grb = Grb { g: LEVEL, r: LEVEL, b: 0 };
+const WHITE: Grb = Grb { g: LEVEL, r: LEVEL, b: LEVEL };
+
+/// Battery check (Battery key): how one half's level is shown, as a colour and
+/// a blink count. One blink per 20 %: 1 = 0-20 %, ..., 5 = 81-100 %. Green above
+/// 60 %, yellow above 20 %, red at or below 20 %. An unknown level (the right
+/// half is not linked, or no reading yet) is one white blink.
+fn battery_check_blinks(level: Option<u8>) -> (Grb, u8) {
+    match level {
+        None => (WHITE, 1),
+        Some(l) => {
+            let blinks = l.div_ceil(20).clamp(1, 5);
+            let color = if l > 60 {
+                GREEN
+            } else if l > BATTERY_LOW {
+                YELLOW
+            } else {
+                RED
+            };
+            (color, blinks)
+        }
+    }
+}
 
 /// Status indicator processor.
 ///
@@ -154,6 +180,7 @@ const YELLOW: Grb = Grb { g: LEVEL, r: LEVEL, b: 0 };
         ConnectionStatusChangeEvent,
         LedIndicatorEvent,
         PowerSettingChangedEvent,
+        BatteryCheckEvent,
     ]
 )]
 pub struct Ws2812Indicator {
@@ -176,6 +203,13 @@ pub struct Ws2812Indicator {
     notice_color: Grb,
     notice_blinks: u8,
     notice_frame: Option<u32>,
+
+    // Battery check (Battery key, left half only): the left half's level on
+    // the outer (left) LED first, then the right half's on the inner (right)
+    // LED. Colour and blink count per LED, and frames since it started.
+    check_left: (Grb, u8),
+    check_right: (Grb, u8),
+    check_frame: Option<u32>,
 
     // Animation bookkeeping.
     frame: u32,
@@ -201,6 +235,9 @@ impl Ws2812Indicator {
             notice_color: OFF,
             notice_blinks: 0,
             notice_frame: None,
+            check_left: (OFF, 0),
+            check_right: (OFF, 0),
+            check_frame: None,
             frame: 0,
             rail_on: false,
             last: None,
@@ -454,6 +491,40 @@ impl Ws2812Indicator {
         Some(if frame % NOTICE_PERIOD < NOTICE_ON { self.notice_color } else { OFF })
     }
 
+    /// Battery key: show both halves' levels (left half only).
+    async fn on_battery_check_event(&mut self, event: BatteryCheckEvent) {
+        if self.role != Role::Central {
+            return;
+        }
+        self.check_left = battery_check_blinks(event.left);
+        self.check_right = battery_check_blinks(event.right);
+        self.check_frame = Some(0);
+    }
+
+    /// (inner, outer) colours while the battery check is showing, or `None`
+    /// once it has run out. The left half's blinks come first on the outer
+    /// (left) LED, then, after one blank period, the right half's on the inner
+    /// (right) LED.
+    fn check_colors(&self) -> Option<(Grb, Grb)> {
+        let frame = self.check_frame?;
+        let (left_color, left_blinks) = self.check_left;
+        let (right_color, right_blinks) = self.check_right;
+        let left_end = left_blinks as u32 * NOTICE_PERIOD;
+        let right_start = left_end + NOTICE_PERIOD;
+        let right_end = right_start + right_blinks as u32 * NOTICE_PERIOD;
+        if frame < left_end {
+            let on = frame % NOTICE_PERIOD < NOTICE_ON;
+            Some((OFF, if on { left_color } else { OFF }))
+        } else if frame < right_start {
+            Some((OFF, OFF))
+        } else if frame < right_end {
+            let on = (frame - right_start) % NOTICE_PERIOD < NOTICE_ON;
+            Some((if on { right_color } else { OFF }, OFF))
+        } else {
+            None
+        }
+    }
+
     /// True once the strip is dark and stays dark until the next event: not
     /// charging, no low-battery warning, and every one-shot pulse / capped blink
     /// (the longest is `BLINK_MAX_CYCLES × BLINK_PERIOD` frames) has run out.
@@ -462,6 +533,7 @@ impl Ws2812Indicator {
             && !self.battery.is_some_and(|b| b <= BATTERY_LOW)
             && self.frame >= BLINK_MAX_CYCLES * BLINK_PERIOD
             && self.notice_frame.is_none()
+            && self.check_frame.is_none()
             && self.last == Some((OFF, OFF))
     }
 
@@ -481,17 +553,25 @@ impl Ws2812Indicator {
         // animation on an actual edge, so re-reading every tick is jitter-free.
         let usb_present = embassy_nrf::pac::POWER.usbregstatus().read().vbusdetect();
         self.set_charging(usb_present);
-        let inner = self.inner_color();
-        let outer = match self.notice_colors() {
+        let mut inner = self.inner_color();
+        let mut outer = match self.notice_colors() {
             Some(c) => c,
             None => {
                 self.notice_frame = None;
                 self.outer_color()
             }
         };
+        // The battery check takes over both LEDs while it runs.
+        match self.check_colors() {
+            Some((i, o)) => (inner, outer) = (i, o),
+            None => self.check_frame = None,
+        }
         self.render(inner, outer).await;
         self.frame = self.frame.wrapping_add(1);
         if let Some(f) = self.notice_frame.as_mut() {
+            *f += 1;
+        }
+        if let Some(f) = self.check_frame.as_mut() {
             *f += 1;
         }
     }

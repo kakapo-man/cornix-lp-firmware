@@ -68,7 +68,7 @@ pub use split::{CentralConnectedEvent, PeripheralConnectedEvent};
 #[cfg(all(feature = "split", feature = "_ble"))]
 pub use split::{ClearPeerEvent, PeripheralBatteryEvent};
 pub use state::{
-    DeepSleepRequestEvent, LayerChangeEvent, LedIndicatorEvent, PowerSettingChangedEvent, PowerSettingKind, SleepStateEvent, WpmUpdateEvent,
+    BatteryCheckEvent, DeepSleepRequestEvent, LayerChangeEvent, LedIndicatorEvent, PowerSettingChangedEvent, PowerSettingKind, SleepStateEvent, WpmUpdateEvent,
 };
 
 /// Trait for event publishers

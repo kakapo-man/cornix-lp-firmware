@@ -46,6 +46,15 @@ const NO_LEVEL: u8 = u8::MAX;
 static PERIPHERAL_BATTERY_CHANGED: embassy_sync::signal::Signal<crate::RawMutex, ()> =
     embassy_sync::signal::Signal::new();
 
+/// The peripheral's last reported battery level, if any.
+#[cfg(feature = "split")]
+pub(crate) fn peripheral_battery_level() -> Option<u8> {
+    match PERIPHERAL_BATTERY_LEVEL.load(Ordering::Acquire) {
+        NO_LEVEL => None,
+        level => Some(level),
+    }
+}
+
 /// Remember the peripheral's battery level; the host is notified only when it changes.
 #[cfg(feature = "split")]
 pub(crate) fn set_peripheral_battery_level(level: u8) {

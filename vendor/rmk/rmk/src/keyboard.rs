@@ -1695,6 +1695,17 @@ impl<'a> Keyboard<'a> {
                     // Cycle the deep sleep timeout of both halves: never -> 2 h -> 4 h.
                     #[cfg(feature = "split")]
                     crate::power_setting::cycle_deep_sleep().await;
+                } else if id == NUM_BLE_PROFILE as u8 + 8 {
+                    // Show the battery level of both halves on the left half's LEDs.
+                    #[cfg(all(feature = "split", feature = "_ble"))]
+                    {
+                        let left = match crate::input_device::battery::current_battery_status() {
+                            rmk_types::battery::BatteryStatus::Available { level, .. } => level,
+                            rmk_types::battery::BatteryStatus::Unavailable => None,
+                        };
+                        let right = crate::ble::battery_service::peripheral_battery_level();
+                        crate::event::publish_event(crate::event::BatteryCheckEvent { left, right });
+                    }
                 }
             }
         }

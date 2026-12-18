@@ -91,3 +91,14 @@ pub struct PowerSettingChangedEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct DeepSleepRequestEvent;
+
+/// The Battery key was pressed: show the battery level of both halves.
+/// `None` means the level is not known yet (or the right half is not linked).
+/// Published on the central only; the LED indicator shows it.
+#[event(channel_size = 2, pubs = 1, subs = 2)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct BatteryCheckEvent {
+    pub left: Option<u8>,
+    pub right: Option<u8>,
+}

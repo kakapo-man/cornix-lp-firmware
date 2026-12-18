@@ -59,6 +59,11 @@
             "name": "DEEP_SLEEP",
             "title": "Deep sleep (power off until a key is pressed) after: never / 2 h / 4 h (press to cycle)",
             "shortName": "Deep\nSleep"
+        },
+        {
+            "name": "BATTERY",
+            "title": "Show battery level: left half on the left LED, then right half on the right LED of the left half (1 blink per 20 %)",
+            "shortName": "Battery"
         }
     ],
     "layouts": {
