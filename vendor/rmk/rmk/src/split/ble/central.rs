@@ -35,6 +35,16 @@ static SCANNING_MUTEX: Mutex<crate::RawMutex, ()> = Mutex::new(());
 /// - `signal(false)`: Indicates activity detected, wake up or reset sleep timer
 pub(crate) static CENTRAL_SLEEP: Signal<crate::RawMutex, bool> = Signal::new();
 
+/// How long to search for the peripheral with the receiver always on, after which
+/// the search slows down.
+const FAST_SCAN_TIME: Duration = Duration::from_secs(30);
+/// Slow search: listen 40 ms out of every 320 ms. The peripheral advertises every
+/// 160 ms for minutes after it wakes, so it is still found within seconds.
+/// Without this, the central's receiver stays on for as long as the peripheral
+/// is away (deep sleep, switched off, empty battery) and drains the battery.
+const SLOW_SCAN_INTERVAL: Duration = Duration::from_millis(320);
+const SLOW_SCAN_WINDOW: Duration = Duration::from_millis(40);
+
 /// Gatt service used in split central to send split message to peripheral
 #[gatt_service(uuid = "4dd5fbaa-18e5-4b07-bf0a-353698659946")]
 struct SplitBleCentralService {
@@ -69,18 +79,37 @@ pub async fn scan_peripherals<
         let need_scan = !addrs.borrow().iter().all(|a| a.is_some());
         if need_scan {
             let scanning_fut = async {
+                let mut fast = true;
                 loop {
                     let central = stack.central();
                     wait_for_stack_started().await;
                     let mut scanner = Scanner::new(central);
-                    let scan_config = ScanConfig {
-                        active: false,
-                        ..Default::default()
+                    let scan_config = if fast {
+                        ScanConfig {
+                            active: false,
+                            ..Default::default()
+                        }
+                    } else {
+                        ScanConfig {
+                            active: false,
+                            interval: SLOW_SCAN_INTERVAL,
+                            window: SLOW_SCAN_WINDOW,
+                            ..Default::default()
+                        }
                     };
                     let _guard = SCANNING_MUTEX.lock().await;
                     if let Ok(_session) = scanner.scan(&scan_config).await {
                         info!("Start scanning peripherals");
-                        STOP_SCANNING.wait().await;
+                        let slow_down = async {
+                            if fast {
+                                Timer::after(FAST_SCAN_TIME).await
+                            } else {
+                                core::future::pending::<()>().await
+                            }
+                        };
+                        if let Either::First(_) = select(slow_down, STOP_SCANNING.wait()).await {
+                            fast = false;
+                        }
                         info!("Stop scanning");
                     }
                 }
@@ -262,6 +291,18 @@ fn defaul_central_conn_param() -> RequestedConnParams {
         max_connection_interval: Duration::from_micros(7500),
         max_latency: 30, // 225ms
         supervision_timeout: Duration::from_secs(5),
+        ..Default::default()
+    }
+}
+
+/// Slow link used while the central is sleeping, to reduce central-side radio
+/// wakeups.
+fn sleep_conn_param() -> RequestedConnParams {
+    RequestedConnParams {
+        min_connection_interval: Duration::from_millis(200),
+        max_connection_interval: Duration::from_millis(200),
+        max_latency: 25, // 5s
+        supervision_timeout: Duration::from_secs(11),
         ..Default::default()
     }
 }
@@ -478,6 +519,18 @@ async fn sleep_manager_task<
         split_sleep_timeout_secs()
     );
 
+    // Every new connection starts with the fast parameters. If the link dropped
+    // and came back while the central was sleeping, slow it down again;
+    // otherwise it would stay fast until the next key press. Leave time for
+    // service discovery first.
+    if SLEEPING_STATE.load(Ordering::Acquire) {
+        match select(Timer::after_secs(10), CENTRAL_SLEEP.wait()).await {
+            // Activity: hand it to the loop below, which wakes up.
+            Either::Second(false) => CENTRAL_SLEEP.signal(false),
+            _ => update_conn_params(stack, conn, &sleep_conn_param()).await,
+        }
+    }
+
     loop {
         if !SLEEPING_STATE.load(Ordering::Acquire) {
             // The timeout can be changed with a key at runtime, so read it on
@@ -511,18 +564,9 @@ async fn sleep_manager_task<
             info!("Entering sleep mode");
 
             // `conn` is the split central -> peripheral BLE link. While the
-            // central is sleeping, use a longer interval to reduce central-side
-            // radio wakeups; normal params are restored on activity.
-            let conn_params = RequestedConnParams {
-                min_connection_interval: Duration::from_millis(200),
-                max_connection_interval: Duration::from_millis(200),
-                max_latency: 25, // 5s
-                supervision_timeout: Duration::from_secs(11),
-                ..Default::default()
-            };
-
-            // Update connection parameters
-            update_conn_params(stack, conn, &conn_params).await;
+            // central is sleeping, use a longer interval; normal params are
+            // restored on activity.
+            update_conn_params(stack, conn, &sleep_conn_param()).await;
             SLEEPING_STATE.store(true, Ordering::Release);
 
             publish_event(SleepStateEvent::new(true));

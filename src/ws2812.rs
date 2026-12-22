@@ -88,6 +88,11 @@ const BREATH_PEAK: u8 = 0x20;
 
 /// Battery percentage at/under which the low-battery warning shows.
 const BATTERY_LOW: u8 = 20;
+/// The low-battery warning blinks for a while and then goes dark, so that it
+/// does not itself drain a nearly empty battery. It can start again only after
+/// charging, or after the level has risen to this percentage (so a reading that
+/// jitters around `BATTERY_LOW` does not repeat it).
+const BATTERY_LOW_REARM: u8 = 30;
 /// Battery percentage at/over which charging is treated as "full".
 const BATTERY_FULL: u8 = 95;
 
@@ -193,6 +198,9 @@ pub struct Ws2812Indicator {
     // "low" (<= BATTERY_LOW) — which at boot would flash the wrong colour.
     battery: Option<u8>,
     charging: bool,
+    /// Frames the low-battery warning has been showing; it is over at
+    /// `BLINK_MAX_CYCLES * BLINK_PERIOD`.
+    low_frame: u32,
     ble_profile: u8,
     ble_connected: bool,
     ble_advertising: bool,
@@ -228,6 +236,7 @@ impl Ws2812Indicator {
             role,
             battery: None,
             charging: false,
+            low_frame: 0,
             ble_profile: 0,
             ble_connected: false,
             ble_advertising: false,
@@ -262,8 +271,13 @@ impl Ws2812Indicator {
 
     /// True for the brief double-blink window used by the low-battery warning.
     fn double_blink_on(&self) -> bool {
-        let phase = self.frame % BLINK_PERIOD;
+        let phase = self.low_frame % BLINK_PERIOD;
         phase < 6 || (phase >= 12 && phase < 18)
+    }
+
+    /// The battery is low and its warning has not finished yet.
+    fn low_warning_pending(&self) -> bool {
+        self.battery.is_some_and(|b| b <= BATTERY_LOW) && self.low_frame < BLINK_MAX_CYCLES * BLINK_PERIOD
     }
 
     /// Update the cached charging flag, restarting the animation on a change so
@@ -271,11 +285,12 @@ impl Ws2812Indicator {
     fn set_charging(&mut self, charging: bool) {
         if charging != self.charging {
             self.charging = charging;
+            self.low_frame = 0;
             self.frame = 0;
         }
     }
 
-    fn inner_color(&self) -> Grb {
+    fn inner_color(&mut self) -> Grb {
         // Charging takes priority and lives on the inner pixel.
         if self.charging {
             if self.battery.is_some_and(|b| b >= BATTERY_FULL) {
@@ -291,15 +306,19 @@ impl Ws2812Indicator {
         if self.role == Role::Central {
             if !self.peer_connected {
                 // Peer lost: slow blue blink (capped).
-                return if self.blink_on() { BLUE } else { OFF };
+                if self.frame < BLINK_MAX_CYCLES * BLINK_PERIOD {
+                    return if self.blink_on() { BLUE } else { OFF };
+                }
             } else if self.frame < PEER_SHOW_FRAMES {
                 // Peer just linked: steady blue pulse, then dark.
                 return BLUE;
             }
         }
-        // Low battery: red double-blink warning (only on a known level).
-        if self.battery.is_some_and(|b| b <= BATTERY_LOW) {
-            return if self.double_blink_on() { RED } else { OFF };
+        // Low battery: red double-blink warning (only on a known level, capped).
+        if self.low_warning_pending() {
+            let color = if self.double_blink_on() { RED } else { OFF };
+            self.low_frame += 1;
+            return color;
         }
         OFF
     }
@@ -403,6 +422,9 @@ impl Ws2812Indicator {
         if let BatteryStatus::Available { level: Some(level), .. } = event.0 {
             let was_full = self.battery.is_some_and(|b| b >= BATTERY_FULL);
             self.battery = Some(level);
+            if level >= BATTERY_LOW_REARM {
+                self.low_frame = 0;
+            }
             if self.charging && level >= BATTERY_FULL && !was_full {
                 self.frame = 0;
             }
@@ -526,11 +548,11 @@ impl Ws2812Indicator {
     }
 
     /// True once the strip is dark and stays dark until the next event: not
-    /// charging, no low-battery warning, and every one-shot pulse / capped blink
+    /// charging, no low-battery warning left to show, and every one-shot pulse / capped blink
     /// (the longest is `BLINK_MAX_CYCLES × BLINK_PERIOD` frames) has run out.
     fn is_idle(&self) -> bool {
         !self.charging
-            && !self.battery.is_some_and(|b| b <= BATTERY_LOW)
+            && !self.low_warning_pending()
             && self.frame >= BLINK_MAX_CYCLES * BLINK_PERIOD
             && self.notice_frame.is_none()
             && self.check_frame.is_none()
