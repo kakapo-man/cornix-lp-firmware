@@ -180,9 +180,6 @@ Cornix の左手側は、**1つの無線で「PC」と「右手側」の両方�
 | 1時間入力がなければ、左右間の通信を省電力にする。時間はキーで なし / 60分 / 120分 に切り替えられる | 電池の消費を減らす。会議などで少し手を離しただけでは省電力に入らず、すぐ打ち始められるようにする | `vendor/rmk/rmk/src/power_setting.rs`、`keyboard.toml` の `split_central_sleep_timeout_seconds`（初期値） |
 | マウスホイールの上下を修正（[RMK #1384](https://github.com/rmk-rs/rmk/pull/1384)） | 逆方向にスクロールする不具合を直す | `vendor/rmk/rmk/src/keyboard/mouse.rs` |
 | 決めた時間入力がなければディープスリープ（System OFF）に入り、キーで起きる。時間はキーで なし / 2時間 / 4時間 | 放置中の電池の消費をほぼなくす | `src/deep_sleep.rs`、`vendor/rmk/rmk/src/power_setting.rs` |
-| 右手が見つからないとき、左手が受信しっぱなしで探すのは最初の30秒だけ。その後は 320 ms ごとに 40 ms だけ受信する | 右手が眠っている・電源が切れている間に、左手の電池が大きく減るのを防ぐ | `vendor/rmk/rmk/src/split/ble/central.rs` の `scan_peripherals` |
-| 省電力中に左右の接続が切れてつながり直したら、省電力の通信間隔に戻す | つながり直したあと、次のキー入力まで速い通信のままになるのを防ぐ | 同 `sleep_manager_task` |
-| 電池が少ないときの赤い点滅を約10秒で止める | 警告の LED 自体が、残り少ない電池を使い続けるのを防ぐ | `src/ws2812.rs` |
 | 右手も電池残量を測り、左手が PC に2つめの電池（`Right`）として知らせる。残量が変わったときだけ送る | 右手の電池切れに前もって気づけるようにする | `keyboard.toml` の `[[split.peripheral]]`、`vendor/rmk/rmk/src/ble/battery_service.rs` |
 | Vial のキーオーバーライドに対応（RMK の Fork として保存） | RMK では未実装で、Vial から設定できなかった | `vendor/rmk/rmk/src/host/via/vial.rs`、`keyboard.toml` の `fork_max_num` |
 
